@@ -313,9 +313,7 @@ export function createDefaultState() {
 
             stats: Object.fromEntries(
                 STAT_KEYS.map(key => [key, 10])
-            ),
-
-            prestige: 0
+            )
         },
 
         wallet: {
@@ -494,6 +492,11 @@ export function validateState(candidate) {
         assertUniqueIds(candidate[key], key);
     }
 
+    // Reject legacy/removed collections
+    if (Object.hasOwn(candidate, "raids")) {
+        throw new Error("raids must be an array");
+    }
+
     assert(
         Array.isArray(candidate.customCurrencies),
         "customCurrencies must be an array."
@@ -517,13 +520,23 @@ export function validateState(candidate) {
 
     for (const key of [
         "level",
-        "prestige",
         "statPoints"
     ]) {
         assertNumber(profile[key], `profile.${key}`, {
             min: key === "level" ? 1 : 0,
             integer: true
         });
+    }
+
+    // Reject legacy/removed fields
+    for (const key of [
+        "prestige",
+        "skillPoints",
+        "unlockedSkills"
+    ]) {
+        if (Object.hasOwn(profile, key)) {
+            throw new Error(`Invalid number at profile.${key}`);
+        }
     }
 
     for (const key of [
@@ -552,8 +565,18 @@ export function validateState(candidate) {
         assertNumber(candidate.wallet[key], `wallet.${key}`);
     }
 
+    // Reject legacy/removed wallet fields
+    if (Object.hasOwn(candidate.wallet, "crystals")) {
+        throw new Error("Invalid number at wallet.crystals");
+    }
+
     for (const [key, amount] of Object.entries(candidate.totals)) {
         assertNumber(amount, `totals.${key}`);
+    }
+
+    // Reject legacy/removed totals fields
+    if (Object.hasOwn(candidate.totals, "raidsCleared")) {
+        throw new Error("Invalid number at totals.raidsCleared");
     }
 
     assertNumber(candidate.meta.revision, "meta.revision", {
@@ -672,7 +695,7 @@ function assertSafeJson(value, depth = 0) {
 
 /* -------------------- SCHEMA MIGRATIONS -------------------- */
 
-function migrateState(raw) {
+export function migrateState(raw) {
     assertSafeJson(raw);
 
     assert(
@@ -696,6 +719,11 @@ function migrateState(raw) {
       The previous prototype used a different, incompatible schema.
       We do not silently reinterpret its totals or reward history.
     */
+
+    // Migration: remove prestige field from profile (no longer used)
+    if (raw.profile && typeof raw.profile.prestige !== "undefined") {
+        delete raw.profile.prestige;
+    }
 
     assert(
         raw.schemaVersion === SCHEMA_VERSION,
