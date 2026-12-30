@@ -45,7 +45,6 @@ export const RANK_REWARDS = deepFreeze({
 
 const COLLECTION_KEYS = [
     "quests",
-    "raids",
     "activity",
     "journal",
     "focusSessions",
@@ -303,7 +302,6 @@ export function createDefaultState() {
 
             level: 1,
             xp: 0,
-            prestige: 0,
 
             hp: 100,
             maxHp: 100,
@@ -312,18 +310,16 @@ export function createDefaultState() {
             maxEnergy: 100,
 
             statPoints: 0,
-            skillPoints: 0,
 
             stats: Object.fromEntries(
                 STAT_KEYS.map(key => [key, 10])
             ),
 
-            unlockedSkills: []
+            prestige: 0
         },
 
         wallet: {
             gold: 0,
-            crystals: 0,
             essence: 0
         },
 
@@ -337,8 +333,6 @@ export function createDefaultState() {
         */
         quests: [],
         questPeriods: {},
-
-        raids: [],
 
         shop: {
             customRewards: [],
@@ -408,7 +402,6 @@ export function createDefaultState() {
             questsCompleted: 0,
             xpEarned: 0,
             goldEarned: 0,
-            raidsCleared: 0,
             focusMinutes: 0,
             perfectDays: 0
         },
@@ -525,8 +518,7 @@ export function validateState(candidate) {
     for (const key of [
         "level",
         "prestige",
-        "statPoints",
-        "skillPoints"
+        "statPoints"
     ]) {
         assertNumber(profile[key], `profile.${key}`, {
             min: key === "level" ? 1 : 0,
@@ -552,16 +544,11 @@ export function validateState(candidate) {
         "Energy exceeds maximum energy."
     );
 
-    assert(
-        Array.isArray(profile.unlockedSkills),
-        "unlockedSkills must be an array."
-    );
-
     for (const amount of Object.values(candidate.wallet)) {
         assertNumber(amount, "wallet balance");
     }
 
-    for (const key of ["gold", "crystals", "essence"]) {
+    for (const key of ["gold", "essence"]) {
         assertNumber(candidate.wallet[key], `wallet.${key}`);
     }
 

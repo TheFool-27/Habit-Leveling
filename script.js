@@ -18,11 +18,6 @@ import {
 } from "./modules/streaks.js";
 
 import {
-    syncRaidEvents,
-    ensureWeeklyGate
-} from "./modules/raids.js";
-
-import {
     refreshShopRotation
 } from "./modules/shop.js";
 
@@ -105,8 +100,7 @@ function reportError(error, context = "Application") {
   1. Finish an elapsed focus session.
   2. Try its pending quest credit.
   3. Evaluate elapsed tracking days.
-  4. Apply linked raid effects and expire overdue raids.
-  5. Initialize this week's gate and shop rotation.
+  4. Refresh shop rotation.
 
   These are separate durable transactions, not one
   cross-module database transaction.
@@ -122,9 +116,6 @@ function reconcileApplication() {
         processPendingFocusCredits();
 
         reconcileElapsedDays();
-        syncRaidEvents();
-
-        ensureWeeklyGate();
         refreshShopRotation();
 
         lastTrackingDate = currentTrackingDate();

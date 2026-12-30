@@ -83,8 +83,8 @@ const CATALOG = [
         category: "cosmetic",
         slot: "avatar",
         equipValue: "shadow",
-        currency: "crystals",
-        price: 10,
+        currency: "gold",
+        price: 50,
         cooldown: 0
     },
     {
@@ -234,7 +234,6 @@ export function getCurrencies() {
 
     const definitions = [
         { id: "gold", name: "Gold", symbol: "◈" },
-        { id: "crystals", name: "Mana Crystals", symbol: "◇" },
         { id: "essence", name: "Shadow Essence", symbol: "✦" },
         ...state.customCurrencies
     ];

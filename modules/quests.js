@@ -277,18 +277,10 @@ function normalizeQuest(input, state) {
         }));
 
     const dependency = input.dependency || null;
-    const raidId = input.raidId || null;
 
     if (dependency) {
         assertQuestId(dependency);
         findQuest(state, dependency);
-    }
-
-    if (raidId) {
-        assert(
-            state.raids.some(raid => raid.id === raidId),
-            "Linked raid does not exist."
-        );
     }
 
     return {
@@ -325,8 +317,6 @@ function normalizeQuest(input, state) {
 
         cue: text(input.cue, 150),
         dependency,
-        raidId,
-        raidDamage: number(input.raidDamage, 25, 1, 1000000),
 
         currency,
         checklist,

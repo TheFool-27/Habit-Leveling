@@ -57,18 +57,6 @@ import {
     cancelRecovery
 } from "./streaks.js";
 
-import {
-    createRaid,
-    editRaid,
-    deleteRaid,
-    attackRaidTask,
-    createRaidRematch,
-    selectRaids,
-    getWeeklyGate,
-    getShadowArmy,
-    getRaidSummary,
-    syncRaidEvents
-} from "./raids.js";
 
 import {
     createCurrency,
@@ -137,14 +125,12 @@ import {
 const ROUTES = new Set([
     "dashboard",
     "quests",
-    "raids",
     "character",
     "shop",
     "inventory",
     "focus",
     "journal",
     "analytics",
-    "achievements",
     "connections"
 ]);
 
@@ -533,7 +519,6 @@ function renderHeader() {
     const state = getState();
 
     setText("headerGold", number(state.wallet.gold));
-    setText("headerCrystals", number(state.wallet.crystals));
     setText("headerStreak", state.streaks.current);
 
     setText("sidebarPlayerName", state.profile.name);
@@ -572,7 +557,6 @@ function renderDashboard() {
 
     const summary = getTodayQuestSummary();
     const streak = getStreakSummary();
-    const raids = getRaidSummary();
     const focus = getFocusSummary();
 
     const date = trackingDate();
@@ -612,10 +596,6 @@ function renderDashboard() {
                 return total + (event.payload.reward?.xp || 0);
             }
 
-            if (event.type === "raid.cleared") {
-                return total + (event.payload.xp || 0);
-            }
-
             return total;
         }, 0);
 
@@ -627,15 +607,6 @@ function renderDashboard() {
 
     setText("dashboardFocus", `${focus.minutes} min`);
     setText("dashboardFocusSessions", `${focus.sessions} sessions`);
-
-    setText("dashboardRaids", raids.active);
-
-    setText(
-        "dashboardNextDeadline",
-        raids.nextDeadline
-            ? `Next: ${readableDate(raids.nextDeadline)}`
-            : "No upcoming deadline"
-    );
 
     setText(
         "freezeBalance",
@@ -674,15 +645,6 @@ function renderDashboard() {
     }));
 
     show("recentActivityEmpty", recent.length === 0);
-
-    const weekly = getWeeklyGate();
-
-    replace(
-        "weeklyBossCard",
-        weekly
-            ? [renderRaidCard(weekly)]
-            : [element("p", "Weekly gate will appear after initialization.", "empty-message")]
-    );
 }
 
 /* -------------------- QUEST CARDS -------------------- */
@@ -814,110 +776,6 @@ function renderQuests() {
     show("questsEmpty", quests.length === 0);
 }
 
-/* -------------------- RAID CARDS -------------------- */
-
-function renderRaidCard(raid) {
-    const card = template("raidCardTemplate");
-
-    card.dataset.id = raid.id;
-    card.classList.toggle("is-cleared", raid.status === "cleared");
-    card.classList.toggle(
-        "is-failed",
-        ["failed", "escaped"].includes(raid.status)
-    );
-
-    slot(card, "rank", `${raid.rank}-Rank`);
-    slot(card, "name", raid.name);
-    slot(card, "phase", raid.phase.label);
-    slot(card, "description", raid.description);
-
-    slot(
-        card,
-        "deadline",
-        raid.deadline
-            ? `Deadline: ${readableDate(raid.deadline)}`
-            : "No deadline"
-    );
-
-    slot(
-        card,
-        "hpText",
-        `${number(raid.currentHp)} / ${number(raid.totalHp)} HP`
-    );
-
-    const hp = slot(card, "hp");
-
-    hp.max = raid.totalHp;
-    hp.value = raid.currentHp;
-
-    const tasks = raid.tasks.map(task => {
-        const row = element("div", "", "raid-task");
-
-        row.classList.toggle("is-completed", task.completed);
-
-        const button = actionButton(
-            task.completed ? "Done" : `Attack · ${task.damage}`,
-            "attack-raid-task",
-            raid.id,
-            "button button-secondary"
-        );
-
-        button.dataset.taskId = task.id;
-        button.disabled = task.completed || !raid.active;
-
-        row.append(element("span", task.title), button);
-
-        return row;
-    });
-
-    slot(card, "tasks").replaceChildren(...tasks);
-
-    slot(
-        card,
-        "rewards",
-        `${raid.xpReward} base XP · ${raid.goldReward} Gold · ` +
-        `${raid.essenceReward} Essence`
-    );
-
-    slot(card, "lore", raid.lore);
-
-    disableAction(card, "edit-raid", !raid.active);
-
-    const rematch = card.querySelector(
-        '[data-action="rematch-raid"]'
-    );
-
-    rematch.hidden = !["failed", "escaped"].includes(raid.status);
-
-    return card;
-}
-
-function renderRaids() {
-    const raids = selectRaids({
-        status: $("raidStatusFilter").value
-    });
-
-    replace("raidList", raids.map(renderRaidCard));
-    show("raidsEmpty", raids.length === 0);
-
-    const shadows = getShadowArmy();
-
-    setText("shadowArmyCount", `${shadows.length} shadows`);
-
-    replace("shadowArmyList", shadows.map(shadow => {
-        const card = element("article", "", "inventory-card");
-
-        card.append(
-            element("span", "♜", "item-icon"),
-            element("h3", shadow.name),
-            badge(`${shadow.rank}-Rank`)
-        );
-
-        return card;
-    }));
-
-    show("shadowArmyEmpty", shadows.length === 0);
-}
 
 /* -------------------- CHARACTER -------------------- */
 
@@ -935,7 +793,6 @@ function renderCharacter() {
     setText("characterClass", `Class: ${profile.classId || "Unassigned"}`);
 
     setText("characterLevel", `Level ${profile.level}`);
-    setText("characterPrestige", `Awakening ${profile.prestige}`);
     setText("characterRank", rankForLevel(profile.level));
 
     setText(
@@ -962,7 +819,6 @@ function renderCharacter() {
     setMeter("characterXp", profile.xp, requiredXp);
 
     setText("availableStatPoints", profile.statPoints);
-    setText("availableSkillPoints", profile.skillPoints);
 
     replace("statList", Object.entries(profile.stats).map(
         ([key, value]) => {
@@ -1020,14 +876,6 @@ function renderCharacter() {
         "statRadarSummary",
         "Current stat comparison. Radar visualization can replace these bars later."
     );
-
-    replace("skillTree", [
-        element(
-            "p",
-            "Skill unlock rules are not connected yet. Unspent skill points remain preserved.",
-            "helper-text"
-        )
-    ]);
 }
 
 function rankForLevel(level) {
@@ -1394,7 +1242,6 @@ function renderAnalytics() {
             `${data.completedObligations}/${data.scheduledObligations} evaluated`
         ),
         metric("Gold earned", number(data.goldEarned)),
-        metric("Raids cleared", data.raidsCleared),
         metric("Perfect days", data.perfectDays),
         metric("Best streak", data.lifetimeBestStreak, "Lifetime")
     ]);
@@ -1646,7 +1493,6 @@ function openQuestEditor(id = null) {
         icon: "☑",
         reminder: "",
         cue: "",
-        raidDamage: 25,
         checklist: [],
         mandatory: false,
         priority: false
@@ -1670,8 +1516,7 @@ function openQuestEditor(id = null) {
         questCustomBlock: "customBlock",
         questIcon: "icon",
         questReminder: "reminder",
-        questHabitCue: "cue",
-        questRaidDamage: "raidDamage"
+        questHabitCue: "cue"
     };
 
     for (const [inputId, key] of Object.entries(mappings)) {
@@ -1701,17 +1546,6 @@ function openQuestEditor(id = null) {
         values.dependency
     );
 
-    fillOptions(
-        $("questLinkedRaid"),
-        [
-            { value: "", name: "No linked raid" },
-            ...getState().raids
-                .filter(item => item.status === "active")
-                .map(item => ({ value: item.id, name: item.name }))
-        ],
-        values.raidId
-    );
-
     fillCurrencySelect($("questRewardCurrency"), values.currency || "gold");
 
     setText("questDialogHeading", id ? "Edit quest" : "Create quest");
@@ -1729,49 +1563,6 @@ function fillCurrencySelect(select, selected = "gold") {
         })),
         selected
     );
-}
-
-function addRaidTaskRow(task = {}) {
-    const row = template("raidTaskEditorTemplate");
-
-    if (task.id) row.dataset.id = task.id;
-
-    row.querySelector('[name="taskTitle"]').value = task.title || "";
-    row.querySelector('[name="taskDamage"]').value = task.damage || 100;
-
-    $("raidTaskEditor").appendChild(row);
-}
-
-function openRaidEditor(id = null) {
-    const raid = id
-        ? getState().raids.find(item => item.id === id)
-        : null;
-
-    $("raidForm").reset();
-
-    $("raidId").value = id || "";
-    $("raidName").value = raid?.name || "";
-    $("raidDescription").value = raid?.description || "";
-    $("raidRank").value = raid?.rank || "E";
-    $("raidHp").value = raid?.totalHp || 500;
-    $("raidDeadline").value = raid?.deadline || "";
-    $("raidGoldReward").value = raid?.goldReward ?? 200;
-    $("raidXpReward").value = raid?.xpReward ?? 150;
-    $("raidEssenceReward").value = raid?.essenceReward ?? 10;
-    $("raidFailureMode").value = raid?.failureMode || "none";
-    $("raidCounterattacks").checked = raid?.counterattacks || false;
-
-    replace("raidTaskEditor");
-
-    if (raid) {
-        raid.tasks.forEach(addRaidTaskRow);
-    } else {
-        addRaidTaskRow();
-    }
-
-    setText("raidDialogHeading", id ? "Edit raid" : "Summon boss raid");
-
-    openDialog("raidDialog");
 }
 
 function openRewardEditor(id = null) {
@@ -2002,7 +1793,7 @@ function renderDayReview() {
         "dayReviewOutcome",
         review.evaluated
             ? `Today is already evaluated: ${review.status}.`
-            : "Evaluation locks further logging for today. Optional daily HP consequences and enabled raid counterattacks can both apply."
+            : "Evaluation locks further logging for today."
     );
 
     const button = document.querySelector(
@@ -2022,17 +1813,9 @@ function renderDayReview() {
 export function synchronizeAfterAction() {
     processPendingFocusCredits();
 
-    const result = syncRaidEvents();
-
-    for (const attack of result.attacks) {
-        if (attack.cleared) {
-            toast("Linked quest cleared a raid.", { type: "success" });
-        }
-    }
-
     captureTodaySchedule();
 
-    return result;
+    return {};
 }
 
 /* -------------------- FORM HANDLERS -------------------- */
@@ -2045,7 +1828,6 @@ async function handleFormSubmit(event) {
     const knownForms = new Set([
         "questForm",
         "progressForm",
-        "raidForm",
         "rewardForm",
         "currencyForm",
         "journalForm",
@@ -2144,22 +1926,6 @@ async function handleFormSubmit(event) {
 
             closeDialog($("progressDialog"));
             handleQuestResult(result, null);
-        }
-
-        if (form.getAttribute("id") === "raidForm") {
-            data.counterattacks = $("raidCounterattacks").checked;
-
-            data.tasks = [...$("raidTaskEditor").children].map(row => ({
-                id: row.dataset.id || undefined,
-                title: row.querySelector('[name="taskTitle"]').value,
-                damage: Number(row.querySelector('[name="taskDamage"]').value)
-            }));
-
-            if (data.id) editRaid(data.id, data);
-            else createRaid(data);
-
-            closeDialog($("raidDialog"));
-            toast("Raid saved.", { type: "success" });
         }
 
         if (form.getAttribute("id") === "rewardForm") {
@@ -2314,7 +2080,6 @@ async function handleFormSubmit(event) {
         const errorIds = {
             questForm: "questFormError",
             progressForm: "progressFormError",
-            raidForm: "raidFormError",
             settingsForm: "settingsFormError",
             onboardingForm: "onboardingError"
         };
@@ -2524,70 +2289,6 @@ async function handleAction(event) {
                 toast("Template added.");
                 break;
 
-            case "new-raid":
-                openRaidEditor();
-                break;
-
-            case "edit-raid":
-                openRaidEditor(id);
-                break;
-
-            case "add-raid-task":
-                addRaidTaskRow();
-                break;
-
-            case "remove-raid-task":
-                button.closest(".raid-task-editor").remove();
-                break;
-
-            case "attack-raid-task": {
-                const result = attackRaidTask(
-                    id,
-                    button.dataset.taskId
-                );
-
-                const card = button.closest(".raid-card");
-
-                playSound("hit");
-                shakeBoss(card);
-
-                showDamage(card, result.damage, {
-                    critical: result.critical
-                });
-
-                if (result.cleared) {
-                    celebrateDialog({
-                        title: "Gate cleared",
-                        message: "Your effort defeated the boss.",
-
-                        rewards: [
-                            `${result.rewards.xp} XP`,
-                            `${result.rewards.gold} Gold`,
-                            `${result.rewards.essence} Shadow Essence`,
-                            "A shadow joined your army."
-                        ]
-                    });
-
-                    speakSystem("raid");
-                }
-                break;
-            }
-
-            case "delete-raid":
-                if (await confirmAction({
-                    title: "Delete raid?",
-                    message: "Remove this raid? Earned rewards and shadows remain.",
-                    submitLabel: "Delete raid"
-                })) {
-                    deleteRaid(id);
-                }
-                break;
-
-            case "rematch-raid":
-                createRaidRematch(id);
-                toast("Rematch created. Edit it to set a new deadline.");
-                break;
-
             case "new-reward":
                 openRewardEditor();
                 break;
@@ -2775,7 +2476,6 @@ async function handleAction(event) {
                 if (await confirmAction({
                     title: "Finish and lock today?",
                     message: "Further quest logging for this tracking day will be locked.",
-                    details: "Enabled daily HP consequences and raid counterattacks may both apply.",
                     submitLabel: "Evaluate"
                 })) {
                     reconcileFocus();
@@ -2783,7 +2483,6 @@ async function handleAction(event) {
 
                     const result = evaluateToday({ confirmed: true });
 
-                    syncRaidEvents();
                     renderDayReview();
 
                     toast(`Day evaluated: ${result.status}.`);
@@ -2901,8 +2600,6 @@ function handleChange(event) {
             renderQuests();
         }
 
-        if (input.id === "raidStatusFilter") renderRaids();
-
         if ([
             "shopTypeFilter",
             "shopAffordableOnly"
@@ -2976,7 +2673,6 @@ async function importFile(event) {
             message:
                 `Import ${preview.profile.name}'s backup: ` +
                 `${preview.quests.length} quests, ` +
-                `${preview.raids.length} raids, ` +
                 `${preview.journal.length} journal entries.`,
 
             details: "Existing local state will be replaced. Export it first if needed.",
@@ -3044,7 +2740,6 @@ function renderCurrentPage() {
     switch (currentRoute) {
         case "dashboard": renderDashboard(); break;
         case "quests": renderQuests(); break;
-        case "raids": renderRaids(); break;
         case "character": renderCharacter(); break;
         case "shop": renderShop(); break;
         case "inventory": renderInventory(); break;

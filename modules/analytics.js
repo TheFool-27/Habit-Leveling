@@ -176,10 +176,6 @@ function xpFromEvent(event) {
         return event.payload.reward?.xp || 0;
     }
 
-    if (event.type === "raid.cleared") {
-        return event.payload.xp || 0;
-    }
-
     return 0;
 }
 
@@ -188,10 +184,6 @@ function goldFromEvent(event) {
         return event.payload.reward?.currency === "gold"
             ? event.payload.reward.amount || 0
             : 0;
-    }
-
-    if (event.type === "raid.cleared") {
-        return event.payload.gold || 0;
     }
 
     return 0;
@@ -306,10 +298,6 @@ export function getAnalyticsMetrics(selection = "7") {
         xpEarned: sum(events, xpFromEvent),
         goldEarned: sum(events, goldFromEvent),
 
-        raidsCleared: events.filter(
-            event => event.type === "raid.cleared"
-        ).length,
-
         focusSessions: completedSessions.length,
 
         focusMinutes: sum(
@@ -360,7 +348,6 @@ export function getDailyAnalytics(selection = "30") {
                 gold: 0,
                 focusMinutes: 0,
                 focusSessions: 0,
-                raidsCleared: 0,
                 status: state.days[date]?.status || "unrecorded"
             }
         ])
@@ -376,10 +363,6 @@ export function getDailyAnalytics(selection = "30") {
 
         if (event.type === "quest.completed") {
             row.questCompletions += 1;
-        }
-
-        if (event.type === "raid.cleared") {
-            row.raidsCleared += 1;
         }
     }
 
@@ -891,7 +874,6 @@ export function createAnalyticsCsv(selection = "365") {
         "gold_earned",
         "focus_minutes",
         "focus_sessions",
-        "raids_cleared",
         "day_status"
     ];
 
@@ -902,7 +884,6 @@ export function createAnalyticsCsv(selection = "365") {
         row.gold,
         row.focusMinutes,
         row.focusSessions,
-        row.raidsCleared,
         row.status
     ]);
 

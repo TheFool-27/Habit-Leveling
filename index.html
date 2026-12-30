@@ -53,12 +53,6 @@
                     <span class="resource-label">Gold</span>
                 </span>
 
-                <span class="resource resource-crystals">
-                    <span aria-hidden="true">◇</span>
-                    <span id="headerCrystals">0</span>
-                    <span class="resource-label">Crystals</span>
-                </span>
-
                 <span class="resource resource-streak">
                     <span aria-hidden="true">🔥</span>
                     <span id="headerStreak">0</span>
@@ -104,9 +98,6 @@
                     <span aria-hidden="true">☑</span><span>Quests</span>
                     <span id="questNavCount" class="nav-count">0</span>
                 </a>
-                <a href="#raids" data-route="raids">
-                    <span aria-hidden="true">⚔</span><span>Boss raids</span>
-                </a>
                 <a href="#character" data-route="character">
                     <span aria-hidden="true">♜</span><span>Character</span>
                 </a>
@@ -124,9 +115,6 @@
                 </a>
                 <a href="#analytics" data-route="analytics">
                     <span aria-hidden="true">▥</span><span>Analytics</span>
-                </a>
-                <a href="#achievements" data-route="achievements">
-                    <span aria-hidden="true">☆</span><span>Achievements</span>
                 </a>
                 <a href="#connections" data-route="connections">
                     <span aria-hidden="true">⇄</span><span>Connections</span>
@@ -196,12 +184,6 @@
                         <p>Focus today</p>
                         <h2 id="dashboardFocus">0 min</h2>
                         <span id="dashboardFocusSessions">0 sessions</span>
-                    </article>
-
-                    <article class="metric-card">
-                        <p>Active raids</p>
-                        <h2 id="dashboardRaids">0</h2>
-                        <span id="dashboardNextDeadline">No upcoming deadline</span>
                     </article>
                 </div>
 
@@ -374,59 +356,6 @@
                     <button class="button button-primary" type="button" data-action="new-quest">
                         Create your first quest
                     </button>
-                </section>
-            </section>
-
-            <!-- ---------- RAIDS ---------- -->
-            <section id="page-raids" class="page" data-page="raids" aria-labelledby="raidsHeading" hidden>
-                <header class="page-header">
-                    <div>
-                        <p class="eyebrow">Long-term objectives</p>
-                        <h1 id="raidsHeading">Dungeon gates</h1>
-                        <p class="page-description">
-                            Break major goals into attacks you can finish.
-                        </p>
-                    </div>
-                    <button class="button button-danger" type="button" data-action="new-raid">
-                        + Summon raid
-                    </button>
-                </header>
-
-                <div class="filter-bar">
-                    <div class="field">
-                        <label for="raidStatusFilter">Raid status</label>
-                        <select id="raidStatusFilter">
-                            <option value="active">Active gates</option>
-                            <option value="cleared">Cleared gates</option>
-                            <option value="failed">Failed gates</option>
-                            <option value="all">All gates</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div id="raidList" class="card-grid"></div>
-
-                <section id="raidsEmpty" class="empty-state">
-                    <span class="empty-symbol" aria-hidden="true">⚔</span>
-                    <h2>No gates detected.</h2>
-                    <p>Your next project could be your next boss.</p>
-                    <button class="button button-danger" type="button" data-action="new-raid">
-                        Summon a boss
-                    </button>
-                </section>
-
-                <section class="panel" aria-labelledby="shadowArmyHeading">
-                    <div class="section-heading">
-                        <div>
-                            <p class="eyebrow">Defeated bosses</p>
-                            <h2 id="shadowArmyHeading">Shadow army</h2>
-                        </div>
-                        <span id="shadowArmyCount" class="badge">0 shadows</span>
-                    </div>
-                    <div id="shadowArmyList" class="collection-grid"></div>
-                    <p id="shadowArmyEmpty" class="empty-message">
-                        Clear a raid to recruit your first shadow.
-                    </p>
                 </section>
             </section>
 
@@ -603,7 +532,7 @@
 
                 <div id="inventoryList" class="collection-grid"></div>
                 <p id="inventoryEmpty" class="empty-state">
-                    Earn rewards, clear raids, or visit the shop to collect items.
+                    Earn rewards, or visit the shop to collect items.
                 </p>
             </section>
 
@@ -898,15 +827,6 @@
 
                     <article class="panel">
                         <span class="badge">Not configured</span>
-                        <h2>Parties & shared raids</h2>
-                        <p>
-                            Accountability partners, shared damage, leaderboards, and nudges
-                            need online identity, permissions, and shared storage.
-                        </p>
-                    </article>
-
-                    <article class="panel">
-                        <span class="badge">Not configured</span>
                         <h2>AI coach</h2>
                         <p>
                             AI-generated plans and summaries need a server-side integration.
@@ -934,9 +854,6 @@
         </a>
         <a href="#quests" data-route="quests">
             <span aria-hidden="true">☑</span><span>Quests</span>
-        </a>
-        <a href="#raids" data-route="raids">
-            <span aria-hidden="true">⚔</span><span>Raids</span>
         </a>
         <a href="#focus" data-route="focus">
             <span aria-hidden="true">◷</span><span>Focus</span>
