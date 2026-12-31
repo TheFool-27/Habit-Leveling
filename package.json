@@ -1,0 +1,25 @@
+{
+  "dependencies": {
+    "canvas-confetti": "^1.9.4"
+  },
+  "name": "habit-leveling",
+  "version": "1.0.0",
+  "description": "A local-first habit tracker with focus sessions, journaling, and progression mechanics — minus the addictive RPG fluff.",
+  "main": "script.js",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TheFool-27/Habit-Leveling.git"
+  },
+  "keywords": [],
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/TheFool-27/Habit-Leveling/issues"
+  },
+  "homepage": "https://github.com/TheFool-27/Habit-Leveling#readme",
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
