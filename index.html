@@ -185,6 +185,12 @@
                         <h2 id="dashboardFocus">0 min</h2>
                         <span id="dashboardFocusSessions">0 sessions</span>
                     </article>
+
+                    <article class="metric-card">
+                        <p>Active raids</p>
+                        <h2 id="dashboardRaids">0</h2>
+                        <span id="dashboardNextDeadline">No upcoming deadline</span>
+                    </article>
                 </div>
 
                 <div class="dashboard-grid">
@@ -233,6 +239,20 @@
                         <ol id="recentActivityList" class="activity-list"></ol>
                         <p id="recentActivityEmpty" class="empty-message">
                             Quest completions, rewards, and milestones will appear here.
+                        </p>
+                    </section>
+
+                    <section class="panel" aria-labelledby="weeklyBossHeading">
+                        <div class="section-heading">
+                            <div>
+                                <p class="eyebrow">Solo challenge</p>
+                                <h2 id="weeklyBossHeading">Weekly gate</h2>
+                            </div>
+                            <span class="badge">Local challenge</span>
+                        </div>
+                        <div id="weeklyBossCard"></div>
+                        <p class="helper-text">
+                            Your own weekly boss—not a shared online world boss.
                         </p>
                     </section>
                 </div>
@@ -342,6 +362,59 @@
                     <button class="button button-primary" type="button" data-action="new-quest">
                         Create your first quest
                     </button>
+                </section>
+            </section>
+
+            <!-- ---------- RAIDS ---------- -->
+            <section id="page-raids" class="page" data-page="raids" aria-labelledby="raidsHeading" hidden>
+                <header class="page-header">
+                    <div>
+                        <p class="eyebrow">Long-term objectives</p>
+                        <h1 id="raidsHeading">Dungeon gates</h1>
+                        <p class="page-description">
+                            Break major goals into attacks you can finish.
+                        </p>
+                    </div>
+                    <button class="button button-danger" type="button" data-action="new-raid">
+                        + Summon raid
+                    </button>
+                </header>
+
+                <div class="filter-bar">
+                    <div class="field">
+                        <label for="raidStatusFilter">Raid status</label>
+                        <select id="raidStatusFilter">
+                            <option value="active">Active gates</option>
+                            <option value="cleared">Cleared gates</option>
+                            <option value="failed">Failed gates</option>
+                            <option value="all">All gates</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="raidList" class="card-grid"></div>
+
+                <section id="raidsEmpty" class="empty-state">
+                    <span class="empty-symbol" aria-hidden="true">⚔</span>
+                    <h2>No gates detected.</h2>
+                    <p>Your next project could be your next boss.</p>
+                    <button class="button button-danger" type="button" data-action="new-raid">
+                        Summon a boss
+                    </button>
+                </section>
+
+                <section class="panel" aria-labelledby="shadowArmyHeading">
+                    <div class="section-heading">
+                        <div>
+                            <p class="eyebrow">Defeated bosses</p>
+                            <h2 id="shadowArmyHeading">Shadow army</h2>
+                        </div>
+                        <span id="shadowArmyCount" class="badge">0 shadows</span>
+                    </div>
+                    <div id="shadowArmyList" class="collection-grid"></div>
+                    <p id="shadowArmyEmpty" class="empty-message">
+                        Clear a raid to recruit your first shadow.
+                    </p>
                 </section>
             </section>
 
@@ -518,7 +591,7 @@
 
                 <div id="inventoryList" class="collection-grid"></div>
                 <p id="inventoryEmpty" class="empty-state">
-                    Earn rewards, or visit the shop to collect items.
+                    Earn rewards, clear raids, or visit the shop to collect items.
                 </p>
             </section>
 
@@ -813,6 +886,15 @@
 
                     <article class="panel">
                         <span class="badge">Not configured</span>
+                        <h2>Parties & shared raids</h2>
+                        <p>
+                            Accountability partners, shared damage, leaderboards, and nudges
+                            need online identity, permissions, and shared storage.
+                        </p>
+                    </article>
+
+                    <article class="panel">
+                        <span class="badge">Not configured</span>
                         <h2>AI coach</h2>
                         <p>
                             AI-generated plans and summaries need a server-side integration.
@@ -840,6 +922,9 @@
         </a>
         <a href="#quests" data-route="quests">
             <span aria-hidden="true">☑</span><span>Quests</span>
+        </a>
+        <a href="#raids" data-route="raids">
+            <span aria-hidden="true">⚔</span><span>Raids</span>
         </a>
         <a href="#focus" data-route="focus">
             <span aria-hidden="true">◷</span><span>Focus</span>
