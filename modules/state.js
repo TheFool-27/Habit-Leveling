@@ -10,47 +10,11 @@ export const SCHEMA_VERSION = 1;
 export const STORAGE_KEY = "awakened:state:v1";
 export const LEGACY_STORAGE_KEY = "awakened_system_v1";
 
-export const STAT_KEYS = Object.freeze([
-    "str",
-    "int",
-    "agi",
-    "wil",
-    "vit",
-    "cha",
-    "cre",
-    "dis",
-    "lck"
-]);
-
-export const STAT_INFO = deepFreeze({
-    str: { name: "STR", label: "Fitness", icon: "💪" },
-    int: { name: "INT", label: "Study", icon: "📚" },
-    agi: { name: "AGI", label: "Speed", icon: "⚡" },
-    wil: { name: "WIL", label: "Focus", icon: "👁" },
-    vit: { name: "VIT", label: "Health", icon: "🛡" },
-    cha: { name: "CHA", label: "Social", icon: "💬" },
-    cre: { name: "CRE", label: "Creativity", icon: "🎨" },
-    dis: { name: "DIS", label: "Discipline", icon: "🎯" },
-    lck: { name: "LCK", label: "Fortune", icon: "🍀" }
-});
-
-export const RANK_REWARDS = deepFreeze({
-    E: { xp: 20, gold: 10 },
-    D: { xp: 40, gold: 18 },
-    C: { xp: 70, gold: 30 },
-    B: { xp: 110, gold: 50 },
-    A: { xp: 160, gold: 80 },
-    S: { xp: 250, gold: 130 }
-});
-
 const COLLECTION_KEYS = [
     "quests",
     "activity",
     "journal",
-    "focusSessions",
-    "challenges",
-    "achievements",
-    "shadows"
+    "focusSessions"
 ];
 
 const subscribers = new Set();
@@ -293,86 +257,13 @@ export function createDefaultState() {
         },
 
         profile: {
-            name: "Shadow Hunter",
+            name: "",
             avatar: "initials",
-            title: "awakened",
-            frame: "default",
-            classId: null,
-            mainGoal: "discipline",
-
-            level: 1,
-            xp: 0,
-
-            hp: 100,
-            maxHp: 100,
-
-            energy: 100,
-            maxEnergy: 100,
-
-            statPoints: 0,
-
-            stats: Object.fromEntries(
-                STAT_KEYS.map(key => [key, 10])
-            )
+            mainGoal: ""
         },
 
-        wallet: {
-            gold: 0,
-            essence: 0
-        },
-
-        customCurrencies: [],
-
-        /*
-          Quest definitions live here.
-          Individual tracking periods live in questPeriods.
-    
-          Feature modules will define each entity's full shape.
-        */
         quests: [],
         questPeriods: {},
-
-        shop: {
-            customRewards: [],
-            purchases: [],
-            rotation: {
-                period: null,
-                itemIds: []
-            }
-        },
-
-        inventory: {
-            items: [],
-            buffs: [],
-            equipped: {
-                title: "awakened",
-                frame: "default",
-                avatar: "initials",
-                theme: null
-            }
-        },
-
-        streaks: {
-            current: 0,
-            best: 0,
-            lastQualifiedDate: null,
-            lastProcessedDate: null,
-
-            freezes: 1,
-            shields: 0,
-
-            protectedDates: [],
-            recoveries: []
-        },
-
-        /*
-          Day records hold evaluation outcomes, rest decisions,
-          snapshots, and idempotency markers.
-    
-          Activity is the historical event ledger.
-        */
-        days: {},
-        activity: [],
 
         focus: {
             activeSession: null,
@@ -386,9 +277,14 @@ export function createDefaultState() {
 
         focusSessions: [],
         journal: [],
-        challenges: [],
-        achievements: [],
-        shadows: [],
+
+        /*
+          Day records hold evaluation outcomes and snapshots.
+
+          Activity is the historical event ledger.
+        */
+        days: {},
+        activity: [],
 
         /*
           Claim keys prevent the same milestone, evaluation,
@@ -398,8 +294,6 @@ export function createDefaultState() {
 
         totals: {
             questsCompleted: 0,
-            xpEarned: 0,
-            goldEarned: 0,
             focusMinutes: 0,
             perfectDays: 0
         },
@@ -424,15 +318,19 @@ export function createDefaultState() {
             backfillDays: 1,
             difficulty: "normal",
 
-            autoFreeze: true,
-            penalties: false,
-
             inAppReminders: true,
             eveningReview: true,
             weeklySummary: true,
 
             quietStart: "22:00",
             quietEnd: "07:00"
+        },
+
+        streaks: {
+            current: 0,
+            best: 0,
+            lastQualifiedDate: null,
+            lastProcessedDate: null
         }
     };
 }
@@ -473,12 +371,7 @@ export function validateState(candidate) {
     for (const key of [
         "meta",
         "profile",
-        "wallet",
         "questPeriods",
-        "shop",
-        "inventory",
-        "streaks",
-        "days",
         "focus",
         "claims",
         "totals",
@@ -493,81 +386,29 @@ export function validateState(candidate) {
     }
 
     // Reject legacy/removed collections
-    if (Object.hasOwn(candidate, "raids")) {
-        throw new Error("raids must be an array");
+    for (const legacy of ["challenges", "achievements", "shadows", "wallet", "customCurrencies", "shop", "inventory", "raids", "customCurrencies"]) {
+        if (Object.hasOwn(candidate, legacy)) {
+            throw new Error(`${legacy} is not supported`);
+        }
     }
-
-    assert(
-        Array.isArray(candidate.customCurrencies),
-        "customCurrencies must be an array."
-    );
-    assertUniqueIds(candidate.customCurrencies, "customCurrencies");
 
     const profile = candidate.profile;
 
     assert(
         typeof profile.name === "string" &&
-        profile.name.trim().length > 0 &&
         profile.name.length <= 40,
-        "Hunter name must contain 1–40 characters."
+        "Name must be 0-40 characters."
     );
-
-    assert(isRecord(profile.stats), "Missing character stats.");
-
-    for (const stat of STAT_KEYS) {
-        assertNumber(profile.stats[stat], `profile.stats.${stat}`);
-    }
-
-    for (const key of [
-        "level",
-        "statPoints"
-    ]) {
-        assertNumber(profile[key], `profile.${key}`, {
-            min: key === "level" ? 1 : 0,
-            integer: true
-        });
-    }
 
     // Reject legacy/removed fields
     for (const key of [
-        "prestige",
-        "skillPoints",
-        "unlockedSkills"
+        "level", "xp", "hp", "maxHp", "energy", "maxEnergy",
+        "statPoints", "stats", "classId", "prestige", "skillPoints", "unlockedSkills",
+        "title", "frame"
     ]) {
         if (Object.hasOwn(profile, key)) {
-            throw new Error(`Invalid number at profile.${key}`);
+            throw new Error(`Invalid field at profile.${key}`);
         }
-    }
-
-    for (const key of [
-        "xp",
-        "hp",
-        "maxHp",
-        "energy",
-        "maxEnergy"
-    ]) {
-        assertNumber(profile[key], `profile.${key}`);
-    }
-
-    assert(profile.maxHp > 0, "Maximum HP must be positive.");
-    assert(profile.maxEnergy > 0, "Maximum energy must be positive.");
-    assert(profile.hp <= profile.maxHp, "HP exceeds maximum HP.");
-    assert(
-        profile.energy <= profile.maxEnergy,
-        "Energy exceeds maximum energy."
-    );
-
-    for (const amount of Object.values(candidate.wallet)) {
-        assertNumber(amount, "wallet balance");
-    }
-
-    for (const key of ["gold", "essence"]) {
-        assertNumber(candidate.wallet[key], `wallet.${key}`);
-    }
-
-    // Reject legacy/removed wallet fields
-    if (Object.hasOwn(candidate.wallet, "crystals")) {
-        throw new Error("Invalid number at wallet.crystals");
     }
 
     for (const [key, amount] of Object.entries(candidate.totals)) {
@@ -575,48 +416,15 @@ export function validateState(candidate) {
     }
 
     // Reject legacy/removed totals fields
-    if (Object.hasOwn(candidate.totals, "raidsCleared")) {
-        throw new Error("Invalid number at totals.raidsCleared");
+    for (const legacy of ["xpEarned", "goldEarned", "raidsCleared"]) {
+        if (Object.hasOwn(candidate.totals, legacy)) {
+            throw new Error(`Invalid number at totals.${legacy}`);
+        }
     }
 
     assertNumber(candidate.meta.revision, "meta.revision", {
         integer: true
     });
-
-    assert(
-        Array.isArray(candidate.shop.customRewards) &&
-        Array.isArray(candidate.shop.purchases),
-        "Invalid shop collections."
-    );
-
-    assertUniqueIds(candidate.shop.customRewards, "shop.customRewards");
-    assertUniqueIds(candidate.shop.purchases, "shop.purchases");
-
-    assert(
-        Array.isArray(candidate.inventory.items) &&
-        Array.isArray(candidate.inventory.buffs),
-        "Invalid inventory collections."
-    );
-
-    assertUniqueIds(candidate.inventory.items, "inventory.items");
-    assertUniqueIds(candidate.inventory.buffs, "inventory.buffs");
-
-    assert(
-        isRecord(candidate.inventory.equipped),
-        "Invalid equipped items."
-    );
-
-    for (const key of ["current", "best", "freezes", "shields"]) {
-        assertNumber(candidate.streaks[key], `streaks.${key}`, {
-            integer: true
-        });
-    }
-
-    assert(
-        Array.isArray(candidate.streaks.protectedDates) &&
-        Array.isArray(candidate.streaks.recoveries),
-        "Invalid streak history."
-    );
 
     for (const key of Object.keys(candidate.days)) {
         assert(isDateKey(key), `Invalid day record key: ${key}`);
@@ -645,8 +453,6 @@ export function validateState(candidate) {
         "voice",
         "haptics",
         "confetti",
-        "autoFreeze",
-        "penalties",
         "inAppReminders",
         "eveningReview",
         "weeklySummary"
@@ -711,18 +517,72 @@ export function migrateState(raw) {
 
     /*
       Future migrations go here:
-  
+
       if (raw.schemaVersion === 1) {
         raw = migrateV1ToV2(raw);
       }
-  
+
       The previous prototype used a different, incompatible schema.
       We do not silently reinterpret its totals or reward history.
     */
 
-    // Migration: remove prestige field from profile (no longer used)
-    if (raw.profile && typeof raw.profile.prestige !== "undefined") {
-        delete raw.profile.prestige;
+    // Migration: remove legacy RPG fields from profile
+    if (raw.profile) {
+        for (const key of [
+            "level", "xp", "hp", "maxHp", "energy", "maxEnergy",
+            "statPoints", "stats", "classId", "prestige", "skillPoints", "unlockedSkills",
+            "title", "frame"
+        ]) {
+            if (Object.hasOwn(raw.profile, key)) {
+                delete raw.profile[key];
+            }
+        }
+    }
+
+    // Migration: remove legacy collections entirely
+    for (const legacy of ["wallet", "customCurrencies", "shop", "inventory", "challenges", "achievements", "shadows", "raids"]) {
+        if (Object.hasOwn(raw, legacy)) {
+            delete raw[legacy];
+        }
+    }
+
+    // Migration: normalize streaks to new format (remove freezes, shields, protectedDates, recoveries)
+    if (raw.streaks && Object.hasOwn(raw.streaks, "freezes")) {
+        raw.streaks = {
+            current: raw.streaks.current || 0,
+            best: raw.streaks.best || 0,
+            lastQualifiedDate: raw.streaks.lastQualifiedDate || null,
+            lastProcessedDate: raw.streaks.lastProcessedDate || null
+        };
+    }
+
+    // Migration: remove legacy totals fields
+    if (raw.totals) {
+        for (const legacy of ["xpEarned", "goldEarned", "raidsCleared"]) {
+            if (Object.hasOwn(raw.totals, legacy)) {
+                delete raw.totals[legacy];
+            }
+        }
+    }
+
+    // Ensure required fields exist
+    if (!raw.totals) raw.totals = {};
+    if (raw.totals.questsCompleted === undefined) raw.totals.questsCompleted = 0;
+    if (raw.totals.focusMinutes === undefined) raw.totals.focusMinutes = 0;
+    if (raw.totals.perfectDays === undefined) raw.totals.perfectDays = 0;
+
+    if (!raw.profile) raw.profile = {};
+    if (raw.profile.name === undefined) raw.profile.name = "";
+    if (raw.profile.avatar === undefined) raw.profile.avatar = "initials";
+    if (raw.profile.mainGoal === undefined) raw.profile.mainGoal = "";
+
+    if (!raw.streaks) {
+        raw.streaks = {
+            current: 0,
+            best: 0,
+            lastQualifiedDate: null,
+            lastProcessedDate: null
+        };
     }
 
     assert(
@@ -987,11 +847,6 @@ export function ensureDay(draft, key = getTrackingDate()) {
             scheduledQuestIds: [],
             completedQuestIds: [],
 
-            rest: null,
-            protection: null,
-
-            xpEarned: 0,
-            goldEarned: 0,
             focusMinutes: 0,
 
             perfectDayClaimed: false
@@ -1012,9 +867,7 @@ export function ensureDay(draft, key = getTrackingDate()) {
     trackingDate: "2026-10-17",
     periodKey: "day:2026-10-17",
     payload: {
-      title: "Read 20 pages",
-      xp: 40,
-      gold: 18
+      title: "Read 20 pages"
     }
   }
 
@@ -1055,7 +908,7 @@ export function appendActivity(draft, event) {
 /*
   Reversal records preserve history.
 
-  Feature modules must reverse the matching XP, wallet, progress,
+  Feature modules must reverse the matching progress,
   and claim effects inside the same updateState transaction.
   This helper only links the historical records.
 */
@@ -1167,7 +1020,7 @@ export function validateBackup(input) {
 
 export function restoreBackup(input) {
     assert(initialized, "Initialize the store before importing.");
-    assert(!updating, "Cannot import during a transaction.");
+    assert(!updating, "Cannot import during a transaction.")
 
     const restored = validateBackup(input);
 
@@ -1213,7 +1066,7 @@ export function resetStore(confirmation) {
     );
 
     assert(initialized, "Initialize the store before resetting.");
-    assert(!updating, "Cannot reset during a transaction.");
+    assert(!updating, "Cannot reset during a transaction.")
 
     assert(
         persistenceStatus.mode !== "conflict",

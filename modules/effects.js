@@ -1,5 +1,5 @@
 /* ==========================================================
-   AWAKENED — Visual and audio feedback
+   Habit Leveling — Visual and audio feedback
    Depends only on ./state.js
 
    No external libraries, fonts, sounds, or network requests.
@@ -46,27 +46,6 @@ const SOUND_PATTERNS = {
         [880, 0.1, 0.16, "sine"]
     ],
 
-    purchase: [
-        [740, 0, 0.1, "triangle"],
-        [980, 0.09, 0.14, "triangle"]
-    ],
-
-    level: [
-        [440, 0, 0.17, "triangle"],
-        [554, 0.12, 0.17, "triangle"],
-        [659, 0.24, 0.17, "triangle"],
-        [880, 0.36, 0.25, "triangle"]
-    ],
-
-    hit: [
-        [150, 0, 0.13, "triangle"]
-    ],
-
-    warning: [
-        [220, 0, 0.15, "triangle"],
-        [180, 0.18, 0.2, "triangle"]
-    ],
-
     focus: [
         [620, 0, 0.18, "sine"],
         [820, 0.22, 0.25, "sine"]
@@ -74,11 +53,8 @@ const SOUND_PATTERNS = {
 };
 
 const VOICE_LINES = {
-    complete: "Quest complete.",
-    level: "Level up.",
-    raid: "Gate cleared.",
-    focus: "Focus session complete.",
-    recovery: "Recovery complete."
+    complete: "Habit complete.",
+    focus: "Focus session complete."
 };
 
 /* -------------------- PREFERENCE HELPERS -------------------- */
@@ -109,11 +85,6 @@ function isVisible() {
 }
 
 /* -------------------- AUDIO INITIALIZATION -------------------- */
-
-/*
-  Call unlockAudio() directly from a click/tap/key event.
-  Do not depend on autoplay at application startup.
-*/
 
 export async function unlockAudio() {
     const AudioContextClass =
@@ -227,10 +198,6 @@ function buildNoiseBuffer(type) {
 
             data[index] = lastBrownSample * 3.5;
         } else {
-            /*
-              Synthesized rain-like noise texture.
-              This is not a recorded rainfall sound.
-            */
             const seconds = index / sampleRate;
 
             const envelope =
@@ -251,7 +218,6 @@ export function stopAmbient() {
         try {
             ambientSource.stop();
         } catch {
-            // A source may already have stopped.
         }
 
         ambientSource.disconnect();
@@ -436,9 +402,6 @@ function drawParticles(timestamp) {
 
     if (!shouldAnimateParticles()) return;
 
-    /*
-      Cap drawing at approximately 30 FPS.
-    */
     if (
         particleLastFrame &&
         timestamp - particleLastFrame < 32
@@ -513,10 +476,6 @@ function resolveElement(target) {
 }
 
 function effectHost(target) {
-    /*
-      A native dialog lives in the browser's top layer.
-      Attach its effects inside that dialog so they remain visible.
-    */
     const dialog = target?.closest("dialog[open]");
 
     return dialog || document.getElementById("effectsLayer");
@@ -524,11 +483,7 @@ function effectHost(target) {
 
 export function floatText(
     message,
-    target,
-    {
-        damage = false,
-        critical = false
-    } = {}
+    target
 ) {
     if (prefersReducedMotion() || !isVisible()) {
         return false;
@@ -545,19 +500,10 @@ export function floatText(
     const rect = element.getBoundingClientRect();
     const node = document.createElement("span");
 
-    node.className = damage
-        ? "damage-number"
-        : "floating-reward";
-
-    if (critical) {
-        node.classList.add("is-critical");
-    }
+    node.className = "floating-reward";
 
     node.textContent = String(message);
 
-    /*
-      Viewport coordinates are shared with getBoundingClientRect().
-    */
     node.style.position = "fixed";
     node.style.left = `${Math.max(
         8,
@@ -582,33 +528,8 @@ export function floatText(
     return true;
 }
 
-export function showQuestRewards(
-    target,
-    { xp = 0, amount = 0, currency = "gold" } = {}
-) {
-    const parts = [];
-
-    if (xp > 0) parts.push(`+${xp} XP`);
-
-    if (amount > 0) {
-        parts.push(`+${amount} ${currency}`);
-    }
-
-    if (!parts.length) return false;
-
-    return floatText(parts.join(" · "), target);
-}
-
-export function showDamage(
-    target,
-    amount,
-    { critical = false } = {}
-) {
-    return floatText(
-        `${critical ? "CRITICAL " : ""}−${amount} HP`,
-        target,
-        { damage: true, critical }
-    );
+export function showCompletion(target) {
+    return floatText("✓ Done", target);
 }
 
 /* -------------------- CARD ANIMATIONS -------------------- */
@@ -624,7 +545,6 @@ function animateClass(target, className) {
 
     element.classList.remove(className);
 
-    // Restart the CSS animation after repeated actions.
     void element.offsetWidth;
 
     element.classList.add(className);
@@ -641,10 +561,6 @@ function animateClass(target, className) {
 
 export function flashCompletion(target) {
     return animateClass(target, "is-completion-flash");
-}
-
-export function shakeBoss(target) {
-    return animateClass(target, "is-hit");
 }
 
 /* -------------------- CANVAS CELEBRATION -------------------- */
@@ -818,10 +734,6 @@ export function speakSystem(lineId) {
 
     if (!message) return false;
 
-    /*
-      Fixed system messages only.
-      Journal text is never passed to speech synthesis here.
-    */
     window.speechSynthesis.cancel();
 
     const utterance = new SpeechSynthesisUtterance(message);
@@ -859,10 +771,6 @@ export function haptic(kind = "success") {
 export function refreshEffects() {
     const settings = getState().settings;
 
-    /*
-      Match the CSS hooks already defined in style.css.
-      Full appearance/theme rendering remains ui.js's job.
-    */
     document.documentElement.dataset.particles =
         String(settings.particles);
 
@@ -894,10 +802,6 @@ function handleVisibilityChange() {
     syncParticles();
 
     if (!isVisible()) {
-        /*
-          No surprise audio when the user switches away.
-          Ambient can be restarted through an explicit UI action.
-        */
         stopAmbient();
 
         if ("speechSynthesis" in window) {

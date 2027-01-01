@@ -11,7 +11,6 @@ import {
     subscribe,
     subscribePersistence,
     clone,
-    STAT_INFO,
     getTrackingDate,
     serializeBackup,
     validateBackup,
@@ -33,12 +32,7 @@ import {
     undoLastQuestLog,
     setChecklistStep,
     selectQuests,
-    getTodayQuestSummary,
-    getQuestTemplates,
-    createQuestFromTemplate,
-    createBonusQuest,
-    suggestRank,
-    xpForLevel
+    getTodayQuestSummary
 } from "./quests.js";
 
 import {
@@ -46,35 +40,9 @@ import {
     getDayReview,
     evaluateToday,
     reconcileElapsedDays,
-    recordRest,
-    getRecoveryOptions,
     getStreakSummary,
-    reserveProtection,
-    cancelProtection,
-    startRecovery,
-    setRecoveryStep,
-    completeRecovery,
-    cancelRecovery
+    getCalendarDays
 } from "./streaks.js";
-
-
-import {
-    createCurrency,
-    getCurrencies,
-    createReward,
-    editReward,
-    deleteReward,
-    purchaseItem,
-    useConsumable,
-    redeemReward,
-    equipItem,
-    unequipSlot,
-    getEquipmentOptions,
-    getActiveBuffs,
-    selectShopItems,
-    selectInventory,
-    getPurchaseHistory
-} from "./shop.js";
 
 import {
     configureFocus,
@@ -84,12 +52,9 @@ import {
     resetFocus,
     skipBreak,
     reconcileFocus,
-    processPendingFocusCredits,
-    retryFocusCredit,
     getFocusView,
     getFocusHistory,
-    getFocusSummary,
-    getLinkableFocusQuests
+    getFocusSummary
 } from "./focus.js";
 
 import {
@@ -112,9 +77,6 @@ import {
     startAmbient,
     stopAmbient,
     flashCompletion,
-    showQuestRewards,
-    showDamage,
-    shakeBoss,
     celebrate,
     haptic,
     speakSystem
@@ -125,13 +87,10 @@ import {
 const ROUTES = new Set([
     "dashboard",
     "quests",
-    "character",
-    "shop",
-    "inventory",
     "focus",
     "journal",
     "analytics",
-    "connections"
+    "settings"
 ]);
 
 let initialized = false;
@@ -473,7 +432,7 @@ function applyAppearance() {
     const root = document.documentElement;
 
     root.dataset.theme =
-        state.inventory.equipped.theme || settings.theme;
+        settings.theme;
 
     root.dataset.density = settings.density;
     root.dataset.font = settings.font;
@@ -518,17 +477,7 @@ function applyAppearance() {
 function renderHeader() {
     const state = getState();
 
-    setText("headerGold", number(state.wallet.gold));
-    setText("headerStreak", state.streaks.current);
-
     setText("sidebarPlayerName", state.profile.name);
-
-    setText(
-        "sidebarPlayerRank",
-        `Level ${state.profile.level} · ${state.profile.classId || "Unassigned"}`
-    );
-
-    setText("sidebarAvatar", initials(state.profile.name));
 
     const summary = getTodayQuestSummary();
 
@@ -536,8 +485,6 @@ function renderHeader() {
         "questNavCount",
         summary.total - summary.completed
     );
-
-    setText("connectionStatus", "Local mode");
 }
 
 function initials(name) {
@@ -586,41 +533,11 @@ function renderDashboard() {
         Math.max(1, summary.total)
     );
 
-    const xpToday = state.activity
-        .filter(event =>
-            !event.reversedBy &&
-            event.trackingDate === date
-        )
-        .reduce((total, event) => {
-            if (event.type === "quest.completed") {
-                return total + (event.payload.reward?.xp || 0);
-            }
-
-            return total;
-        }, 0);
-
-    setText("dashboardXp", number(xpToday));
-    setText("dashboardCombo", "Base rewards active");
-
     setText("dashboardStreak", `${streak.current} days`);
     setText("dashboardBestStreak", `Best: ${streak.best} days`);
 
     setText("dashboardFocus", `${focus.minutes} min`);
     setText("dashboardFocusSessions", `${focus.sessions} sessions`);
-
-    setText(
-        "freezeBalance",
-        `${streak.freezes} freezes · ${streak.shields} shields`
-    );
-
-    setText(
-        "recoverySummary",
-        streak.activeRecovery
-            ? `Recovery in progress for ${readableDate(
-                streak.activeRecovery.targetDate
-            )}.`
-            : `${streak.recoverableDays} missed day(s) available for recovery.`
-    );
 
     replace(
         "priorityQuestList",
@@ -665,8 +582,6 @@ function renderQuestCard(quest) {
     slot(card, "cue", quest.cue);
 
     const badges = [
-        badge(`${quest.rank}-Rank`),
-        badge(STAT_INFO[quest.stat]?.name || quest.stat),
         badge(quest.frequency),
         badge(quest.timeBlock)
     ];
@@ -723,13 +638,6 @@ function renderQuestCard(quest) {
     progress.max = quest.target;
     progress.value = quest.progress;
 
-    slot(
-        card,
-        "rewards",
-        `${quest.rewardPreview.xp} base XP · ` +
-        `${quest.rewardPreview.gold} ${quest.rewardPreview.currency}`
-    );
-
     const blocked =
         quest.completed ||
         quest.archived ||
@@ -765,8 +673,6 @@ function renderQuests() {
     const quests = selectQuests({
         search: $("questSearch").value,
         status: $("questStatusFilter").value,
-        stat: $("questStatFilter").value,
-        rank: $("questRankFilter").value,
         sort: $("questSort").value
     });
 
@@ -774,235 +680,6 @@ function renderQuests() {
 
     setText("questResultsCount", `${quests.length} quests`);
     show("questsEmpty", quests.length === 0);
-}
-
-
-/* -------------------- CHARACTER -------------------- */
-
-function renderCharacter() {
-    const state = getState();
-    const profile = state.profile;
-
-    setText("characterName", profile.name);
-
-    const title = getEquipmentOptions("title").find(
-        option => option.value === profile.title
-    );
-
-    setText("characterTitle", title?.name || profile.title);
-    setText("characterClass", `Class: ${profile.classId || "Unassigned"}`);
-
-    setText("characterLevel", `Level ${profile.level}`);
-    setText("characterRank", rankForLevel(profile.level));
-
-    setText(
-        "characterAvatar",
-        profile.avatar === "shadow"
-            ? "♜"
-            : profile.avatar === "mage"
-                ? "✦"
-                : profile.avatar === "hunter"
-                    ? "⚔"
-                    : initials(profile.name)
-    );
-
-    $("characterAvatar").dataset.frame = profile.frame;
-
-    const requiredXp = xpForLevel(profile.level);
-
-    setText("characterHpText", `${profile.hp} / ${profile.maxHp}`);
-    setText("characterEnergyText", `${profile.energy} / ${profile.maxEnergy}`);
-    setText("characterXpText", `${profile.xp} / ${requiredXp}`);
-
-    setMeter("characterHp", profile.hp, profile.maxHp);
-    setMeter("characterEnergy", profile.energy, profile.maxEnergy);
-    setMeter("characterXp", profile.xp, requiredXp);
-
-    setText("availableStatPoints", profile.statPoints);
-
-    replace("statList", Object.entries(profile.stats).map(
-        ([key, value]) => {
-            const row = element("div", "", "stat-row");
-
-            const identity = element("div", "", "stat-identity");
-            const copy = element("div");
-
-            copy.append(
-                element("span", STAT_INFO[key].name, "stat-name"),
-                element("span", STAT_INFO[key].label, "stat-label")
-            );
-
-            identity.append(
-                element("span", STAT_INFO[key].icon),
-                copy
-            );
-
-            const controls = element("div", "", "stat-controls");
-
-            const button = actionButton(
-                "+",
-                "allocate-stat",
-                key,
-                "icon-button"
-            );
-
-            button.setAttribute(
-                "aria-label",
-                `Increase ${STAT_INFO[key].name}`
-            );
-
-            button.disabled = profile.statPoints <= 0;
-
-            controls.append(
-                element("span", number(value), "stat-value"),
-                button
-            );
-
-            row.append(identity, controls);
-
-            return row;
-        }
-    ));
-
-    drawBars(
-        $("statRadar"),
-        Object.entries(profile.stats).map(([label, value]) => ({
-            label: label.toUpperCase(),
-            value
-        }))
-    );
-
-    setText(
-        "statRadarSummary",
-        "Current stat comparison. Radar visualization can replace these bars later."
-    );
-}
-
-function rankForLevel(level) {
-    if (level >= 60) return "Monarch";
-    if (level >= 50) return "S-Rank";
-    if (level >= 40) return "A-Rank";
-    if (level >= 30) return "B-Rank";
-    if (level >= 20) return "C-Rank";
-    if (level >= 10) return "D-Rank";
-    if (level >= 5) return "E-Rank";
-
-    return "Novice";
-}
-
-/* -------------------- SHOP / INVENTORY -------------------- */
-
-function renderShop() {
-    replace("currencyBalances", getCurrencies().map(currency => {
-        const card = element("article", "", "wallet-card");
-
-        card.append(
-            element("strong", `${currency.symbol} ${number(currency.balance)}`),
-            element("span", currency.name)
-        );
-
-        return card;
-    }));
-
-    const products = selectShopItems({
-        category: $("shopTypeFilter").value,
-        affordableOnly: $("shopAffordableOnly").checked
-    });
-
-    replace("shopList", products.map(product => {
-        const card = template("shopCardTemplate");
-
-        card.dataset.id = product.id;
-
-        slot(card, "icon", product.icon);
-        slot(card, "category", product.weekly ? "Weekly offer" : product.category);
-        slot(card, "name", product.name);
-        slot(card, "description", product.description);
-        slot(card, "price", `${product.price} ${product.currency}`);
-
-        slot(
-            card,
-            "availability",
-            product.reason || "Available"
-        );
-
-        disableAction(
-            card,
-            "purchase-item",
-            !product.available,
-            product.owned ? "Owned" : "Buy"
-        );
-
-        const custom = product.category === "real-life";
-
-        card.querySelector('[data-action="edit-reward"]').hidden = !custom;
-        card.querySelector('[data-action="delete-reward"]').hidden = !custom;
-
-        return card;
-    }));
-
-    const history = getPurchaseHistory().slice(0, 30);
-
-    replace("purchaseHistoryList", history.map(purchase => {
-        const item = element("li");
-
-        item.textContent =
-            `${purchase.product.name} · ` +
-            `${purchase.price} ${purchase.currency}`;
-
-        return item;
-    }));
-
-    show("purchaseHistoryEmpty", history.length === 0);
-}
-
-function renderInventory() {
-    const buffs = getActiveBuffs();
-
-    replace("activeBuffList", buffs.map(buff => {
-        const card = element("article", "", "buff-card");
-
-        card.append(
-            element("strong", buff.name),
-            element(
-                "time",
-                `Expires ${new Date(buff.expiresAt).toLocaleString()}`
-            )
-        );
-
-        return card;
-    }));
-
-    show("activeBuffsEmpty", buffs.length === 0);
-
-    const items = selectInventory({
-        category: $("inventoryTypeFilter").value
-    });
-
-    replace("inventoryList", items.map(item => {
-        const card = template("inventoryCardTemplate");
-
-        card.dataset.id = item.id;
-        card.classList.toggle("is-equipped", item.equipped);
-
-        slot(card, "icon", item.icon);
-        slot(card, "name", item.name);
-        slot(card, "description", item.description);
-        slot(card, "quantity", `Owned: ${item.quantity}`);
-
-        const button = card.querySelector('[data-action="use-item"]');
-
-        button.textContent =
-            item.category === "real-life"
-                ? "Redeem"
-                : item.category === "cosmetic"
-                    ? item.equipped ? "Unequip" : "Equip"
-                    : "Use";
-
-        return card;
-    }));
-
-    show("inventoryEmpty", items.length === 0);
 }
 
 /* -------------------- FOCUS -------------------- */
@@ -1040,20 +717,6 @@ export function renderFocusTimer(view = getFocusView()) {
 
 function renderFocus() {
     renderFocusTimer();
-
-    const linkedSelect = $("focusLinkedQuest");
-
-    fillOptions(
-        linkedSelect,
-        [
-            { value: "", name: "No linked quest" },
-            ...getLinkableFocusQuests().map(quest => ({
-                value: quest.id,
-                name: quest.title
-            }))
-        ],
-        linkedSelect.value
-    );
 
     const history = getFocusHistory().slice(0, 30);
 
@@ -1232,16 +895,7 @@ function renderAnalytics() {
 
     replace("analyticsMetrics", [
         metric("Quest completions", data.questCompletions),
-        metric("XP earned", number(data.xpEarned)),
         metric("Focus", `${number(data.focusMinutes)} min`),
-        metric(
-            "Obligation rate",
-            data.obligationCompletionRate === null
-                ? "—"
-                : `${data.obligationCompletionRate}%`,
-            `${data.completedObligations}/${data.scheduledObligations} evaluated`
-        ),
-        metric("Gold earned", number(data.goldEarned)),
         metric("Perfect days", data.perfectDays),
         metric("Best streak", data.lifetimeBestStreak, "Lifetime")
     ]);
@@ -1356,113 +1010,11 @@ function renderAnalytics() {
     show("insightsEmpty", report.insights.length === 0);
 }
 
-/* -------------------- ACHIEVEMENTS STATUS -------------------- */
-
-function renderAchievements() {
-    const state = getState();
-
-    setText(
-        "achievementCount",
-        `${state.achievements.length} recorded`
-    );
-
-    replace("achievementList", state.achievements.map(item => {
-        const card = element("article", "", "achievement-card");
-
-        card.append(
-            element("h3", item.name || item.id),
-            element("p", item.description || "")
-        );
-
-        return card;
-    }));
-
-    if (!state.achievements.length) {
-        replace("achievementList", [
-            element(
-                "p",
-                "Achievement unlock and reward rules are not connected yet.",
-                "empty-message"
-            )
-        ]);
-    }
-
-    replace("challengeList", state.challenges.map(challenge => {
-        const card = element("article", "", "panel");
-
-        card.append(
-            element("h3", challenge.name),
-            element("p", `${challenge.duration} days · ${challenge.status || "planned"}`)
-        );
-
-        return card;
-    }));
-
-    show("challengesEmpty", state.challenges.length === 0);
-
-    /*
-      Do not let users start challenges that have no evaluator yet.
-    */
-    const challengeButton = document.querySelector(
-        '[data-open-dialog="challengeDialog"]'
-    );
-
-    challengeButton.disabled = true;
-    challengeButton.title = "Challenge evaluation will be added with progression rules.";
-}
-
 /* -------------------- DIALOG PREPARATION -------------------- */
 
 function prepareDialog(id) {
     if (id === "settingsDialog") fillSettings();
-    if (id === "profileDialog") fillProfile();
-    if (id === "templatesDialog") renderTemplates();
-    if (id === "recoveryDialog") renderRecovery();
     if (id === "dayReviewDialog") renderDayReview();
-
-    if (id === "restDialog") {
-        $("restDate").value = trackingDate();
-
-        fillOptions(
-            $("restQuestId"),
-            [
-                { value: "all", name: "All scheduled quests" },
-                ...getState().quests.map(quest => ({
-                    value: quest.id,
-                    name: quest.title
-                }))
-            ],
-            "all"
-        );
-    }
-
-    if (id === "currencyDialog") {
-        replace(
-            "customCurrencyList",
-            getCurrencies().map(currency =>
-                element(
-                    "p",
-                    `${currency.symbol} ${currency.name}: ${number(currency.balance)}`
-                )
-            )
-        );
-    }
-
-    if (id === "classDialog") {
-        setText(
-            "classBonusPreview",
-            "Class bonuses are not implemented yet. Choosing a class is disabled until its rules are connected."
-        );
-
-        $("classForm").querySelector('[type="submit"]').disabled = true;
-    }
-
-    if (id === "prestigeDialog") {
-        setText(
-            "prestigeEligibility",
-            "Re-awakening is not implemented yet. No character data will be reset."
-        );
-    }
 }
 
 function openQuestEditor(id = null) {
@@ -1479,8 +1031,6 @@ function openQuestEditor(id = null) {
         title: "",
         description: "",
         type: "checkbox",
-        stat: "dis",
-        rank: "E",
         target: 1,
         unit: "",
         frequency: "daily",
@@ -1493,7 +1043,6 @@ function openQuestEditor(id = null) {
         icon: "☑",
         reminder: "",
         cue: "",
-        checklist: [],
         mandatory: false,
         priority: false
     };
@@ -1503,11 +1052,8 @@ function openQuestEditor(id = null) {
         questTitle: "title",
         questDescription: "description",
         questType: "type",
-        questStat: "stat",
-        questRank: "rank",
         questTarget: "target",
         questUnit: "unit",
-        questEffort: "effort",
         questFrequency: "frequency",
         questStartDate: "startDate",
         questEndDate: "endDate",
@@ -1525,9 +1071,6 @@ function openQuestEditor(id = null) {
 
     $("questTags").value = values.tags.join(", ");
 
-    $("questChecklist").value =
-        values.checklist.map(step => step.title).join("\n");
-
     $("questMandatory").checked = values.mandatory;
     $("questPriority").checked = values.priority;
 
@@ -1535,121 +1078,16 @@ function openQuestEditor(id = null) {
         input.checked = (values.weekdays || []).includes(Number(input.value));
     });
 
-    fillOptions(
-        $("questDependency"),
-        [
-            { value: "", name: "No prerequisite quest" },
-            ...getState().quests
-                .filter(item => item.id !== id)
-                .map(item => ({ value: item.id, name: item.title }))
-        ],
-        values.dependency
-    );
-
-    fillCurrencySelect($("questRewardCurrency"), values.currency || "gold");
-
     setText("questDialogHeading", id ? "Edit quest" : "Create quest");
     show("questFormError", false);
 
     openDialog("questDialog");
 }
 
-function fillCurrencySelect(select, selected = "gold") {
-    fillOptions(
-        select,
-        getCurrencies().map(currency => ({
-            value: currency.id,
-            name: currency.name
-        })),
-        selected
-    );
-}
-
-function openRewardEditor(id = null) {
-    const reward = id
-        ? getState().shop.customRewards.find(item => item.id === id)
-        : null;
-
-    $("rewardForm").reset();
-
-    $("rewardId").value = id || "";
-    $("rewardName").value = reward?.name || "";
-    $("rewardDescription").value = reward?.description || "";
-    $("rewardIcon").value = reward?.icon || "🎁";
-    $("rewardPrice").value = reward?.price || 100;
-    $("rewardCooldown").value = reward?.cooldown || 0;
-
-    fillCurrencySelect($("rewardCurrency"), reward?.currency || "gold");
-
-    openDialog("rewardDialog");
-}
-
-function openJournalEditor(id = null) {
-    const entry = id
-        ? getJournalEntry(id)
-        : getJournalEntryForDate();
-
-    $("journalForm").reset();
-
-    const mapping = {
-        journalId: "id",
-        journalDate: "date",
-        journalMood: "mood",
-        journalEnergy: "energy",
-        journalSleep: "sleep",
-        journalWin: "win",
-        journalBlocker: "blocker",
-        journalGratitude: "gratitude",
-        journalNextStep: "nextStep"
-    };
-
-    for (const [inputId, key] of Object.entries(mapping)) {
-        $(inputId).value = entry?.[key] ?? "";
-    }
-
-    $("journalDate").value = entry?.date || trackingDate();
-
-    openDialog("journalDialog");
-}
-
 function fillProfile() {
     const profile = getState().profile;
 
     $("profileName").value = profile.name;
-
-    fillOptions(
-        $("profileTitle"),
-        getEquipmentOptions("title").map(item => ({
-            value: item.value,
-            name: item.name
-        })),
-        profile.title
-    );
-
-    fillOptions(
-        $("profileFrame"),
-        getEquipmentOptions("frame").map(item => ({
-            value: item.value,
-            name: item.name
-        })),
-        profile.frame
-    );
-
-    fillOptions(
-        $("profileAvatar"),
-        [
-            { value: "initials", name: "Name initials" },
-            { value: "hunter", name: "Hunter" },
-            { value: "mage", name: "Mage" },
-            ...getEquipmentOptions("avatar")
-                .filter(item => item.value !== "initials")
-                .map(item => ({
-                    value: item.value,
-                    name: item.name
-                }))
-        ],
-        profile.avatar
-    );
 }
 
 function fillSettings() {
@@ -1672,106 +1110,6 @@ function fillSettings() {
         "storageDetails",
         `${new Blob([JSON.stringify(getState())]).size.toLocaleString()} bytes of serialized progress. Backups include journal text.`
     );
-}
-
-function renderTemplates() {
-    const templates = getQuestTemplates($("templateCategory").value);
-
-    replace("templateList", templates.map(item => {
-        const card = element("article", "", "panel");
-
-        card.append(
-            element("h3", `${item.icon} ${item.title}`),
-            element("p", `${item.rank}-Rank · ${item.category}`, "helper-text"),
-            actionButton(
-                "Add quest",
-                "add-template",
-                item.id,
-                "button button-secondary"
-            )
-        );
-
-        return card;
-    }));
-}
-
-function renderRecovery() {
-    const summary = getStreakSummary();
-
-    setText(
-        "recoveryDetails",
-        `${summary.freezes} freezes · ${summary.shields} shields`
-    );
-
-    const options = getRecoveryOptions().map(option => {
-        const row = element("article", "", "panel");
-
-        row.append(
-            element("p", `Missed day: ${readableDate(option.date)}`),
-            actionButton(
-                "Start recovery",
-                "start-recovery",
-                option.date,
-                "button button-secondary"
-            )
-        );
-
-        return row;
-    });
-
-    const protection = element("div", "", "button-group");
-
-    protection.append(
-        actionButton("Reserve freeze", "reserve-freeze"),
-        actionButton("Reserve shield", "reserve-shield"),
-        actionButton("Cancel today's protection", "cancel-protection")
-    );
-
-    replace("recoveryOptions", [protection, ...options]);
-
-    const recovery = summary.activeRecovery;
-
-    if (!recovery) {
-        replace("activeRecoveryQuest");
-        return;
-    }
-
-    const card = element("section", "", "panel");
-
-    card.append(
-        element("h3", `Recover ${readableDate(recovery.targetDate)}`)
-    );
-
-    recovery.steps.forEach(step => {
-        const label = element("label", "", "checkbox-field");
-        const input = element("input");
-
-        input.type = "checkbox";
-        input.checked = step.completed;
-
-        input.dataset.action = "recovery-step";
-        input.dataset.id = recovery.id;
-        input.dataset.stepId = step.id;
-
-        label.append(input, element("span", step.title));
-        card.appendChild(label);
-    });
-
-    card.append(
-        actionButton(
-            "Finish recovery",
-            "complete-recovery",
-            recovery.id,
-            "button button-primary"
-        ),
-        actionButton(
-            "Cancel recovery",
-            "cancel-recovery",
-            recovery.id
-        )
-    );
-
-    replace("activeRecoveryQuest", [card]);
 }
 
 function renderDayReview() {
@@ -1811,8 +1149,6 @@ function renderDayReview() {
 */
 
 export function synchronizeAfterAction() {
-    processPendingFocusCredits();
-
     captureTodaySchedule();
 
     return {};
@@ -1828,12 +1164,9 @@ async function handleFormSubmit(event) {
     const knownForms = new Set([
         "questForm",
         "progressForm",
-        "rewardForm",
-        "currencyForm",
         "journalForm",
         "profileForm",
         "settingsForm",
-        "restForm",
         "onboardingForm",
         "confirmForm"
     ]);
@@ -1904,8 +1237,6 @@ async function handleFormSubmit(event) {
 
             $("questSearch").value = "";
             $("questStatusFilter").value = "all";
-            $("questStatFilter").value = "all";
-            $("questRankFilter").value = "all";
             $("questSort").value = "manual";
 
             navigate("quests");
@@ -1928,21 +1259,6 @@ async function handleFormSubmit(event) {
             handleQuestResult(result, null);
         }
 
-        if (form.getAttribute("id") === "rewardForm") {
-            if (data.id) editReward(data.id, data);
-            else createReward(data);
-
-            closeDialog($("rewardDialog"));
-            toast("Reward saved.");
-        }
-
-        if (form.getAttribute("id") === "currencyForm") {
-            createCurrency(data);
-            form.reset();
-            prepareDialog("currencyDialog");
-            toast("Currency created.");
-        }
-
         if (form.getAttribute("id") === "journalForm") {
             saveJournalEntry(data);
             closeDialog($("journalDialog"));
@@ -1950,36 +1266,8 @@ async function handleFormSubmit(event) {
         }
 
         if (form.getAttribute("id") === "profileForm") {
-            const allowedTitles = getEquipmentOptions("title")
-                .map(item => item.value);
-
-            const allowedFrames = getEquipmentOptions("frame")
-                .map(item => item.value);
-
-            const allowedAvatars = [
-                "initials",
-                "hunter",
-                "mage",
-                ...getEquipmentOptions("avatar").map(item => item.value)
-            ];
-
-            if (
-                !allowedTitles.includes(data.title) ||
-                !allowedFrames.includes(data.frame) ||
-                !allowedAvatars.includes(data.avatar)
-            ) {
-                throw new Error("Choose owned profile equipment.");
-            }
-
             updateState("profile:update", draft => {
                 draft.profile.name = data.name.trim();
-                draft.profile.title = data.title;
-                draft.profile.frame = data.frame;
-                draft.profile.avatar = data.avatar;
-
-                draft.inventory.equipped.title = data.title;
-                draft.inventory.equipped.frame = data.frame;
-                draft.inventory.equipped.avatar = data.avatar;
             });
 
             closeDialog($("profileDialog"));
@@ -2020,52 +1308,16 @@ async function handleFormSubmit(event) {
             toast("Settings saved.");
         }
 
-        if (form.getAttribute("id") === "restForm") {
-            recordRest(data);
-            closeDialog($("restDialog"));
-            toast("Rest / skip recorded.");
-        }
-
         if (form.getAttribute("id") === "onboardingForm") {
-            const selected = new FormData(form).getAll("starter");
-
-            if (selected.length > 3) {
-                throw new Error("Choose no more than three starter habits.");
-            }
-
-            /*
-              Save the identity first. If a later template save fails,
-              onboarding remains open and the error is visible.
-            */
-            updateState("onboarding:identity", draft => {
-                draft.profile.name = data.name.trim();
-                draft.profile.mainGoal = data.goal;
-
-                draft.settings.difficulty = data.difficulty;
-                draft.settings.inAppReminders =
-                    $("onboardingReminders").checked;
-            });
-
-            for (const templateId of selected) {
-                const source = getQuestTemplates().find(
-                    item => item.id === templateId
-                );
-
-                const alreadyExists = getState().quests.some(
-                    quest => quest.title === source?.title
-                );
-
-                if (!alreadyExists) createQuestFromTemplate(templateId);
-            }
-
             updateState("onboarding:complete", draft => {
+                draft.profile.name = data.name.trim();
                 draft.meta.onboardingComplete = true;
             });
 
             captureTodaySchedule();
 
             closeDialog($("onboardingDialog"));
-            toast("System initialized. Your first action is ready.", {
+            toast("Welcome! Start tracking your first habit.", {
                 type: "success"
             });
         }
@@ -2105,7 +1357,6 @@ function handleQuestResult(result, card) {
 
         if (card) {
             flashCompletion(card);
-            showQuestRewards(card, result.reward);
         }
 
         toast("Quest completed.", {
@@ -2116,19 +1367,6 @@ function handleQuestResult(result, card) {
                 synchronizeAfterAction();
             }
         });
-
-        if (result.reward?.levelsGained > 0) {
-            celebrateDialog({
-                title: "Level up",
-                message: `You reached level ${getState().profile.level}.`,
-
-                rewards: [
-                    `+${result.reward.statPointsGranted} stat points`
-                ]
-            });
-
-            playSound("level");
-        }
     } else {
         playSound("progress");
         toast("Progress recorded.");
@@ -2278,91 +1516,7 @@ async function handleAction(event) {
                 toast("Side quest created.");
                 break;
 
-            case "suggest-rank":
-                $("questRank").value = suggestRank($("questEffort").value);
-                toast("Rank suggested from estimated effort.");
-                break;
-
-            case "add-template":
-                createQuestFromTemplate(id);
-                captureTodaySchedule();
-                toast("Template added.");
-                break;
-
-            case "new-reward":
-                openRewardEditor();
-                break;
-
-            case "edit-reward":
-                openRewardEditor(id);
-                break;
-
-            case "delete-reward":
-                if (await confirmAction({
-                    title: "Delete reward?",
-                    message: "Existing purchased vouchers will remain usable.",
-                    submitLabel: "Delete reward"
-                })) {
-                    deleteReward(id);
-                }
-                break;
-
-            case "purchase-item": {
-                const product = selectShopItems().find(
-                    item => item.id === id
-                );
-
-                if (await confirmAction({
-                    title: "Purchase reward?",
-                    message: `Buy ${product.name} for ${product.price} ${product.currency}?`,
-                    submitLabel: "Buy"
-                })) {
-                    const result = purchaseItem(id);
-                    playSound("purchase");
-                    toast(`Purchased: ${result.name}`, { type: "success" });
-                }
-                break;
-            }
-
-            case "use-item": {
-                const item = getState().inventory.items.find(
-                    entry => entry.id === id
-                );
-
-                if (item.category === "cosmetic") {
-                    const equipped =
-                        getState().inventory.equipped[item.slot] === item.equipValue;
-
-                    if (equipped) unequipSlot(item.slot);
-                    else equipItem(id);
-                } else if (await confirmAction({
-                    title: item.category === "real-life" ? "Redeem reward?" : "Use item?",
-                    message: `${item.name}: this consumes one owned item.`,
-                    submitLabel: "Confirm"
-                })) {
-                    if (item.category === "real-life") redeemReward(id);
-                    else useConsumable(id);
-
-                    toast("Item used.", { type: "success" });
-                }
-                break;
-            }
-
-            case "allocate-stat":
-                updateState("profile:allocate-stat", draft => {
-                    if (draft.profile.statPoints <= 0) {
-                        throw new Error("No stat points available.");
-                    }
-
-                    if (!Object.hasOwn(draft.profile.stats, id)) {
-                        throw new Error("Unknown stat.");
-                    }
-
-                    draft.profile.stats[id] += 1;
-                    draft.profile.statPoints -= 1;
-                });
-                break;
-
+            
             case "new-journal-entry":
                 openJournalEditor();
                 break;
@@ -2416,7 +1570,6 @@ async function handleAction(event) {
                     submitLabel: "Reset"
                 })) {
                     resetFocus({ confirmed: true });
-                    processPendingFocusCredits();
                     stopAmbient();
                 }
                 break;
@@ -2424,11 +1577,6 @@ async function handleAction(event) {
             case "focus-skip-break":
                 skipBreak();
                 stopAmbient();
-                break;
-
-            case "retry-focus-credit":
-                retryFocusCredit(id);
-                synchronizeAfterAction();
                 break;
 
             case "toggle-deep-work": {
@@ -2439,47 +1587,13 @@ async function handleAction(event) {
                 break;
             }
 
-            case "start-recovery":
-                startRecovery(id);
-                renderRecovery();
-                break;
-
-            case "complete-recovery":
-                completeRecovery(id);
-                renderRecovery();
-                toast("Recovery complete. Continuity restored.", {
-                    type: "success"
-                });
-                break;
-
-            case "cancel-recovery":
-                cancelRecovery(id);
-                renderRecovery();
-                break;
-
-            case "reserve-freeze":
-                reserveProtection("freeze");
-                renderRecovery();
-                break;
-
-            case "reserve-shield":
-                reserveProtection("shield");
-                renderRecovery();
-                break;
-
-            case "cancel-protection":
-                cancelProtection();
-                renderRecovery();
-                break;
-
             case "evaluate-day":
                 if (await confirmAction({
                     title: "Finish and lock today?",
-                    message: "Further quest logging for this tracking day will be locked.",
+                    message: "Further habit logging for this tracking day will be locked.",
                     submitLabel: "Evaluate"
                 })) {
                     reconcileFocus();
-                    processPendingFocusCredits();
 
                     const result = evaluateToday({ confirmed: true });
 
@@ -2593,24 +1707,13 @@ function handleChange(event) {
 
         if ([
             "questStatusFilter",
-            "questStatFilter",
-            "questRankFilter",
             "questSort"
         ].includes(input.id)) {
             renderQuests();
         }
 
-        if ([
-            "shopTypeFilter",
-            "shopAffordableOnly"
-        ].includes(input.id)) {
-            renderShop();
-        }
-
-        if (input.id === "inventoryTypeFilter") renderInventory();
         if (input.id === "journalMonth") renderJournal();
         if (input.id === "analyticsRange") renderAnalytics();
-        if (input.id === "templateCategory") renderTemplates();
 
         if ([
             "focusPreset",
@@ -2708,28 +1811,7 @@ async function checkNotifications() {
 
 function showOnboarding() {
     $("onboardingForm").reset();
-
     $("onboardingName").value = getState().profile.name;
-
-    replace(
-        "onboardingTemplates",
-        getQuestTemplates().map(item => {
-            const label = element("label", "", "choice-card");
-            const input = element("input");
-
-            input.type = "checkbox";
-            input.name = "starter";
-            input.value = item.id;
-
-            label.append(
-                input,
-                element("span", `${item.icon} ${item.title}`)
-            );
-
-            return label;
-        })
-    );
-
     show("onboardingError", false);
     openDialog("onboardingDialog");
 }
@@ -2740,13 +1822,9 @@ function renderCurrentPage() {
     switch (currentRoute) {
         case "dashboard": renderDashboard(); break;
         case "quests": renderQuests(); break;
-        case "character": renderCharacter(); break;
-        case "shop": renderShop(); break;
-        case "inventory": renderInventory(); break;
         case "focus": renderFocus(); break;
         case "journal": renderJournal(); break;
         case "analytics": renderAnalytics(); break;
-        case "achievements": renderAchievements(); break;
     }
 }
 

@@ -1,5 +1,5 @@
 /* ==========================================================
-   AWAKENED — Application entry point
+   Habit Leveling — Application entry point
 
    Keep domain rules inside modules.
    This file coordinates initialization and lifecycle.
@@ -18,12 +18,7 @@ import {
 } from "./modules/streaks.js";
 
 import {
-    refreshShopRotation
-} from "./modules/shop.js";
-
-import {
     reconcileFocus,
-    processPendingFocusCredits,
     startFocusTicker,
     stopFocusTicker
 } from "./modules/focus.js";
@@ -84,7 +79,7 @@ function rememberCompletedSessions() {
 }
 
 function reportError(error, context = "Application") {
-    console.error(`[AWAKENED: ${context}]`, error);
+    console.error(`[Habit Leveling: ${context}]`, error);
 
     toast(
         error?.message || "An unexpected error occurred.",
@@ -94,18 +89,6 @@ function reportError(error, context = "Application") {
 
 /* -------------------- ENGINE COORDINATION -------------------- */
 
-/*
-  Important ordering:
-
-  1. Finish an elapsed focus session.
-  2. Try its pending quest credit.
-  3. Evaluate elapsed tracking days.
-  4. Refresh shop rotation.
-
-  These are separate durable transactions, not one
-  cross-module database transaction.
-*/
-
 function reconcileApplication() {
     if (reconciling || storageIsBlocked()) return false;
 
@@ -113,10 +96,7 @@ function reconcileApplication() {
 
     try {
         reconcileFocus();
-        processPendingFocusCredits();
-
         reconcileElapsedDays();
-        refreshShopRotation();
 
         lastTrackingDate = currentTrackingDate();
 
@@ -156,35 +136,10 @@ function announceNewFocusSessions() {
         { type: "success" }
     );
 
-    /*
-      Completion does not guarantee quest credit:
-      the quest may have been completed elsewhere, deleted,
-      or locked by an evaluated day.
-    */
-    for (const session of newlyCompleted) {
-        if (session.questCredit?.status === "blocked") {
-            toast(
-                `Focus time was saved, but quest credit needs attention: ` +
-                session.questCredit.message,
-                { type: "danger" }
-            );
-        }
-    }
-
     stopAmbient();
 }
 
 /* -------------------- TIMER DISPLAY LOOP -------------------- */
-
-/*
-  focus.js reconciles elapsed timers before invoking onTick.
-
-  We only run the larger reconciliation pipeline when:
-  - the tracking date changed, or
-  - a new completed focus session appeared.
-
-  Normal timer ticks do not save the full state every second.
-*/
 
 function handleTimerTick(view) {
     if (storageIsBlocked()) {
@@ -208,9 +163,6 @@ function handleTimerTick(view) {
 
         announceNewFocusSessions();
 
-        /*
-          Reconciliation may have changed the phase or quest data.
-        */
         renderApp();
 
         if (dayChanged) {
@@ -219,10 +171,6 @@ function handleTimerTick(view) {
     } catch (error) {
         reportError(error, "Timer reconciliation");
 
-        /*
-          Prevent repeated errors on every subsequent tick.
-          Foreground reconciliation can retry later.
-        */
         stopFocusTicker();
     }
 }
@@ -290,10 +238,6 @@ function handlePersistenceStatus(status) {
         if (!storageWarningShown) {
             storageWarningShown = true;
 
-            /*
-              ui.js also shows the persistence message.
-              This warning explains the lifecycle consequence.
-            */
             toast(
                 "Background processing is paused. Resolve the storage problem before editing.",
                 { type: "danger" }
@@ -307,13 +251,6 @@ function handlePersistenceStatus(status) {
 }
 
 /* -------------------- STARTUP FAILURE SCREEN -------------------- */
-
-/*
-  If saved data cannot be read, do not initialize onboarding
-  against an empty replacement state.
-
-  Preserve the stored data and show recovery guidance.
-*/
 
 function showStartupFailure(message) {
     const main = document.getElementById("mainContent");
@@ -361,7 +298,7 @@ function showStartupFailure(message) {
             const link = document.createElement("a");
 
             link.href = url;
-            link.download = "awakened-raw-recovery.txt";
+            link.download = "habit-leveling-raw-recovery.txt";
 
             document.body.appendChild(link);
             link.click();
@@ -393,9 +330,6 @@ function showStartupFailure(message) {
         ""
     );
 
-    /*
-      Prevent unrelated controls from suggesting the app is ready.
-    */
     document.querySelectorAll(
         ".header-actions button"
     ).forEach(button => {
@@ -418,10 +352,6 @@ function bindLifecycle() {
         options
     );
 
-    /*
-      pagehide/pageshow also cover browser back-forward caching.
-      Do not tear down the entire UI on pagehide.
-    */
     window.addEventListener("pagehide", () => {
         stopFocusTicker();
         stopAmbient();
@@ -446,10 +376,6 @@ function bootstrap() {
         return;
     }
 
-    /*
-      Existing historical sessions should not produce a flood
-      of "session complete" notifications on every reload.
-    */
     rememberCompletedSessions();
 
     let startupError = null;
@@ -458,13 +384,9 @@ function bootstrap() {
         reconcileApplication();
     } catch (error) {
         startupError = error;
-        console.error("[AWAKENED: startup reconciliation]", error);
+        console.error("[Habit Leveling: startup reconciliation]", error);
     }
 
-    /*
-      Still initialize the UI after a recoverable save error,
-      so export and diagnostics remain available.
-    */
     initEffects();
     initUI();
 

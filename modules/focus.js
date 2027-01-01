@@ -1,6 +1,6 @@
 /* ==========================================================
-   AWAKENED — Persistent focus sessions
-   Dependencies: state.js and quests.js
+   Habit Leveling — Simple focus timer
+   Dependencies: state.js
 ========================================================== */
 
 import {
@@ -13,12 +13,6 @@ import {
     ensureDay,
     appendActivity
 } from "./state.js";
-
-import {
-    logQuestProgress,
-    isQuestScheduled,
-    getQuestPeriod
-} from "./quests.js";
 
 const MINUTE = 60 * 1000;
 
@@ -92,7 +86,6 @@ function getElapsedMs(session, timestamp = Date.now()) {
 function makeSession({
     phase,
     minutes,
-    linkedQuestId = null,
     startRunning = true,
     parentSessionId = null,
     breakMinutes,
@@ -117,7 +110,6 @@ function makeSession({
 
         pausedAt: null,
 
-        linkedQuestId,
         parentSessionId,
 
         breakMinutes,
@@ -179,62 +171,22 @@ export function configureFocus(input = {}) {
             current.autoBreak = Boolean(input.autoBreak);
         }
 
-        /*
-          Configuration changes apply to the next session.
-          The active session retains its own duration snapshot.
-        */
         return clone(current);
     });
 }
 
 /* -------------------- START / PAUSE / RESUME -------------------- */
 
-export function startFocus({ linkedQuestId = null } = {}) {
+export function startFocus() {
     return updateState("focus:start", draft => {
         assert(
             !draft.focus.activeSession,
             "Finish or reset the current timer first."
         );
 
-        if (linkedQuestId) {
-            const quest = draft.quests.find(
-                item => item.id === linkedQuestId
-            );
-
-            assert(quest, "Linked quest not found.");
-
-            assert(
-                quest.type === "timer",
-                "Only timed quests can receive focus minutes."
-            );
-
-            const key = getTrackingDate(
-                new Date(),
-                draft.settings.dayStart
-            );
-
-            assert(
-                isQuestScheduled(quest, key),
-                "The linked quest is not scheduled today."
-            );
-
-            assert(
-                !draft.days[key]?.evaluatedAt,
-                "Today's tracking day is already evaluated."
-            );
-
-            const period = getQuestPeriod(quest, key, draft);
-
-            assert(
-                !period?.completedAt,
-                "The linked quest is already completed for this period."
-            );
-        }
-
         const session = makeSession({
             phase: "focus",
             minutes: draft.focus.focusMinutes,
-            linkedQuestId,
             breakMinutes: draft.focus.breakMinutes,
             autoBreak: draft.focus.autoBreak
         });
@@ -246,8 +198,7 @@ export function startFocus({ linkedQuestId = null } = {}) {
             entityId: session.id,
 
             payload: {
-                durationMinutes: session.durationMs / MINUTE,
-                linkedQuestId
+                durationMinutes: session.durationMs / MINUTE
             }
         });
 
@@ -256,9 +207,6 @@ export function startFocus({ linkedQuestId = null } = {}) {
 }
 
 export function pauseFocus() {
-    /*
-      Finalize an expired timer before attempting to pause it.
-    */
     reconcileFocus();
 
     updateState("focus:pause", draft => {
@@ -320,33 +268,11 @@ function createHistoryRecord(
         trackingDate,
 
         plannedMinutes: session.durationMs / MINUTE,
-        elapsedMinutes: Math.round(elapsedMs / 600) / 100,
-
-        linkedQuestId: session.linkedQuestId,
-
-        questCredit: {
-            status:
-                status === "completed" && session.linkedQuestId
-                    ? "pending"
-                    : "not-applicable",
-
-            sourceId: `focus-credit:${session.id}`,
-
-            eventId: null,
-            message: null
-        }
+        elapsedMinutes: Math.round(elapsedMs / 600) / 100
     };
 }
 
 /* -------------------- COMPLETE / RECONCILE -------------------- */
-
-/*
-  Call at startup, on visibility changes, and from the ticker.
-
-  Only one phase is finalized at a time.
-  Refreshing after several hours does not fabricate a chain
-  of focus sessions or automatically finished breaks.
-*/
 
 export function reconcileFocus() {
     const state = getState();
@@ -386,11 +312,6 @@ export function reconcileFocus() {
             return { phase: "break", completed: true };
         }
 
-        /*
-          Use the scheduled finish time for the activity date.
-          A late refresh should not move yesterday's session
-          into today's totals.
-        */
         const finishedAt = active.deadlineAt;
 
         const trackingDate = getTrackingDate(
@@ -427,15 +348,10 @@ export function reconcileFocus() {
 
             payload: {
                 minutes,
-                linkedQuestId: active.linkedQuestId,
                 scheduledFinishAt: finishedAt
             }
         });
 
-        /*
-          A break starts when completion is processed.
-          We do not backdate its start and silently finish it.
-        */
         draft.focus.activeSession = makeSession({
             phase: "break",
             minutes: active.breakMinutes,
@@ -451,112 +367,9 @@ export function reconcileFocus() {
             phase: "focus",
             completed: true,
             sessionId: record.id,
-            minutes,
-            linkedQuestId: record.linkedQuestId
+            minutes
         };
     });
-}
-
-/* -------------------- LINKED QUEST CREDIT -------------------- */
-
-/*
-  Quest credit is a separate recoverable operation.
-
-  The sourceId added to quests.js makes retrying idempotent.
-  Session completion remains saved even if the quest was
-  deleted, evaluated, completed elsewhere, or out of backfill range.
-*/
-
-export function processPendingFocusCredits() {
-    const pendingIds = getState().focusSessions
-        .filter(record =>
-            record.status === "completed" &&
-            record.questCredit?.status === "pending"
-        )
-        .map(record => record.id);
-
-    const results = [];
-
-    for (const sessionId of pendingIds) {
-        const record = getState().focusSessions.find(
-            item => item.id === sessionId
-        );
-
-        try {
-            const result = logQuestProgress(
-                record.linkedQuestId,
-                record.plannedMinutes,
-                {
-                    date: record.trackingDate,
-                    note: "Completed focus session",
-                    sourceId: record.questCredit.sourceId
-                }
-            );
-
-            updateState("focus:quest-credit-recorded", draft => {
-                const saved = draft.focusSessions.find(
-                    item => item.id === sessionId
-                );
-
-                saved.questCredit.status = "applied";
-                saved.questCredit.eventId = result.eventId;
-                saved.questCredit.message = null;
-            });
-
-            results.push({
-                sessionId,
-                applied: true,
-                eventId: result.eventId
-            });
-        } catch (error) {
-            /*
-              If storage is unavailable/conflicted, leave the credit
-              pending rather than attempting another failed write.
-            */
-            try {
-                updateState("focus:quest-credit-blocked", draft => {
-                    const saved = draft.focusSessions.find(
-                        item => item.id === sessionId
-                    );
-
-                    saved.questCredit.status = "blocked";
-                    saved.questCredit.message = String(
-                        error.message || "Quest credit could not be applied."
-                    ).slice(0, 300);
-                });
-            } catch {
-                // The durable pending record remains available to retry.
-            }
-
-            results.push({
-                sessionId,
-                applied: false,
-                message: error.message
-            });
-        }
-    }
-
-    return results;
-}
-
-export function retryFocusCredit(sessionId) {
-    updateState("focus:retry-quest-credit", draft => {
-        const record = draft.focusSessions.find(
-            item => item.id === sessionId
-        );
-
-        assert(record, "Focus session not found.");
-
-        assert(
-            record.questCredit?.status === "blocked",
-            "This session has no blocked quest credit."
-        );
-
-        record.questCredit.status = "pending";
-        record.questCredit.message = null;
-    });
-
-    return processPendingFocusCredits();
 }
 
 /* -------------------- RESET / SKIP BREAK -------------------- */
@@ -566,9 +379,6 @@ export function resetFocus({ confirmed = false } = {}) {
 
     if (!current) return;
 
-    /*
-      Process completed work before resetting.
-    */
     reconcileFocus();
 
     const active = getState().focus.activeSession;
@@ -619,10 +429,6 @@ export function resetFocus({ confirmed = false } = {}) {
             });
         }
 
-        /*
-          Cancelled minutes are visible in history but do not
-          receive completion credit or increase focus totals.
-        */
         draft.focus.activeSession = null;
     });
 }
@@ -724,34 +530,7 @@ export function getFocusSummary(
     };
 }
 
-export function getLinkableFocusQuests() {
-    const state = getState();
-
-    const key = getTrackingDate(
-        new Date(),
-        state.settings.dayStart
-    );
-
-    return state.quests
-        .filter(quest =>
-            quest.type === "timer" &&
-            isQuestScheduled(quest, key) &&
-            !getQuestPeriod(quest, key, state)?.completedAt
-        )
-        .map(quest => ({
-            id: quest.id,
-            title: quest.title
-        }));
-}
-
 /* -------------------- OPTIONAL UI TICKER -------------------- */
-
-/*
-  This timer only drives display refresh and phase reconciliation.
-  It does not save state every second.
-
-  Final script.js will start it once and pass a UI callback.
-*/
 
 export function startFocusTicker(onTick, onError = console.error) {
     assert(

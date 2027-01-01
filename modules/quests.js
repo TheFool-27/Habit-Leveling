@@ -4,8 +4,6 @@
 ========================================================== */
 
 import {
-    STAT_KEYS,
-    RANK_REWARDS,
     getState,
     updateState,
     createId,
@@ -22,8 +20,6 @@ import {
     appendActivity,
     markActivityReversed
 } from "./state.js";
-
-import { getXpMultiplier } from "./shop.js";
 
 const TYPES = ["checkbox", "counter", "timer", "avoidance"];
 
@@ -47,86 +43,6 @@ const TIME_BLOCKS = [
 ];
 
 const UNSAFE_KEYS = ["__proto__", "prototype", "constructor"];
-
-export const QUEST_TEMPLATES = Object.freeze([
-    {
-        id: "read",
-        category: "study",
-        title: "Read 20 pages",
-        type: "counter",
-        stat: "int",
-        rank: "D",
-        target: 20,
-        unit: "pages",
-        icon: "📚"
-    },
-    {
-        id: "deep-work",
-        category: "focus",
-        title: "Complete a focus session",
-        type: "timer",
-        stat: "wil",
-        rank: "D",
-        target: 25,
-        unit: "minutes",
-        icon: "🎯"
-    },
-    {
-        id: "movement",
-        category: "fitness",
-        title: "Move for 15 minutes",
-        type: "timer",
-        stat: "str",
-        rank: "E",
-        target: 15,
-        unit: "minutes",
-        icon: "🚶"
-    },
-    {
-        id: "sleep-routine",
-        category: "health",
-        title: "Complete my bedtime routine",
-        type: "checkbox",
-        stat: "vit",
-        rank: "E",
-        target: 1,
-        unit: "",
-        icon: "🌙"
-    },
-    {
-        id: "create",
-        category: "creative",
-        title: "Create for 20 minutes",
-        type: "timer",
-        stat: "cre",
-        rank: "D",
-        target: 20,
-        unit: "minutes",
-        icon: "🎨"
-    },
-    {
-        id: "connect",
-        category: "social",
-        title: "Check in with someone",
-        type: "checkbox",
-        stat: "cha",
-        rank: "E",
-        target: 1,
-        unit: "",
-        icon: "💬"
-    },
-    {
-        id: "phone",
-        category: "focus",
-        title: "Keep my planned phone-free window",
-        type: "avoidance",
-        stat: "dis",
-        rank: "D",
-        target: 1,
-        unit: "",
-        icon: "📵"
-    }
-]);
 
 /* -------------------- UTILITIES -------------------- */
 
@@ -179,71 +95,26 @@ function periodSnapshot(quest) {
         title: quest.title,
         type: quest.type,
         target: quest.target,
-        unit: quest.unit,
-        stat: quest.stat,
-        rank: quest.rank,
-        currency: quest.currency,
-        checklist: clone(quest.checklist)
+        unit: quest.unit
     };
-}
-
-export function xpForLevel(level) {
-    let requirement = 100;
-
-    for (let current = 1; current < level; current += 1) {
-        requirement = Math.round(requirement * 1.25);
-    }
-
-    return requirement;
 }
 
 /* -------------------- VALIDATION -------------------- */
 
+const SIMPLE_FREQUENCIES = ["daily", "weekdays", "weekly", "monthly"];
+
 function normalizeQuest(input, state) {
     const type = input.type || "checkbox";
     const frequency = input.frequency || "daily";
-    const stat = input.stat || "dis";
-    const rank = input.rank || "E";
-    const timeBlock = input.timeBlock || "anytime";
 
-    assert(TYPES.includes(type), "Unknown quest tracking type.");
-    assert(FREQUENCIES.includes(frequency), "Unknown quest schedule.");
-    assert(STAT_KEYS.includes(stat), "Unknown linked stat.");
-    assert(Object.hasOwn(RANK_REWARDS, rank), "Unknown difficulty rank.");
-    assert(TIME_BLOCKS.includes(timeBlock), "Unknown time block.");
+    assert(["checkbox", "counter", "timer", "avoidance"].includes(type), "Unknown tracking type.");
+    assert(SIMPLE_FREQUENCIES.includes(frequency), "Unknown schedule.");
 
-    const title = text(input.title, 100);
-    assert(title.length > 0, "Quest title is required.");
+    const title = text(input.title, 60);
+    assert(title.length > 0, "Habit name is required.");
 
-    const startDate = input.startDate || today(state);
-    const endDate = input.endDate || "";
-
-    assert(isDateKey(startDate), "Choose a valid start date.");
-    assert(!endDate || isDateKey(endDate), "Choose a valid end date.");
-    assert(!endDate || endDate >= startDate, "End date precedes start date.");
-
-    const weekdays = [...new Set(
-        (input.weekdays || []).map(Number)
-    )];
-
-    assert(
-        weekdays.every(day => Number.isInteger(day) && day >= 0 && day <= 6),
-        "Invalid weekday selection."
-    );
-
-    if (frequency === "selected-days") {
-        assert(weekdays.length > 0, "Select at least one weekday.");
-    }
-
-    const interval = number(input.interval, 2, 1, 365);
-    assert(Number.isInteger(interval), "Repeat interval must be a whole number.");
-
-    const currency = text(input.currency || "gold", 200);
-
-    assert(
-        Object.hasOwn(state.wallet, currency),
-        "Choose an existing reward currency."
-    );
+    const startDate = today(state);
+    const endDate = "";
 
     const reminder = input.reminder || "";
 
@@ -252,76 +123,34 @@ function normalizeQuest(input, state) {
         "Invalid reminder time."
     );
 
-    const tags = (
-        Array.isArray(input.tags)
-            ? input.tags
-            : String(input.tags || "").split(",")
-    )
-        .map(tag => text(tag, 30))
-        .filter(Boolean);
-
-    const checklistInput = Array.isArray(input.checklist)
-        ? input.checklist
-        : String(input.checklist || "").split("\n");
-
-    const checklist = checklistInput
-        .map(item => text(
-            typeof item === "object" ? item.title : item,
-            160
-        ))
-        .filter(Boolean)
-        .slice(0, 30)
-        .map((title, index) => ({
-            id: `step_${index + 1}`,
-            title
-        }));
-
-    const dependency = input.dependency || null;
-
-    if (dependency) {
-        assertQuestId(dependency);
-        findQuest(state, dependency);
-    }
-
     return {
         title,
-        description: text(input.description),
+        description: text(input.description, 200),
         type,
-        stat,
-        rank,
 
         target: ["checkbox", "avoidance"].includes(type)
             ? 1
-            : number(input.target, 1, 1, 1000000),
+            : number(input.target, 1, 1, 10000),
 
         unit: type === "timer"
             ? "minutes"
-            : text(input.unit, 30),
-
-        effort: input.effort
-            ? number(input.effort, 1, 1, 1440)
-            : null,
+            : text(input.unit, 20),
 
         frequency,
         startDate,
         endDate,
-        weekdays,
-        interval,
+        weekdays: [],
+        interval: 1,
 
-        timeBlock,
-        customBlock: text(input.customBlock, 40),
-
-        tags: [...new Set(tags)].slice(0, 15),
-        icon: text(input.icon, 16) || "☑",
+        timeBlock: "anytime",
+        customBlock: "",
+        tags: [],
+        icon: "☑",
         reminder,
 
-        cue: text(input.cue, 150),
-        dependency,
+        cue: "",
 
-        currency,
-        checklist,
-
-        mandatory: Boolean(input.mandatory),
+        mandatory: false,
         priority: Boolean(input.priority)
     };
 }
@@ -387,13 +216,6 @@ export function editQuest(id, input) {
         const quest = findQuest(draft, id);
         const data = normalizeQuest({ ...quest, ...input }, draft);
 
-        assertNoDependencyCycle(draft, id, data.dependency);
-        assertPriorityLimit(draft, id, data.priority);
-
-        /*
-          Existing periods keep their original target and reward rules.
-          Editing a definition must not retroactively change earned progress.
-        */
         Object.assign(quest, data, { updatedAt: nowISO() });
 
         appendActivity(draft, {
@@ -440,14 +262,6 @@ export function setQuestPriority(id, priority) {
 export function deleteQuest(id) {
     updateState("quest:delete", draft => {
         const quest = findQuest(draft, id);
-
-        /*
-          Definitions may be removed; periods and activity remain.
-          Clear live dependencies rather than leaving broken references.
-        */
-        draft.quests.forEach(item => {
-            if (item.dependency === id) item.dependency = null;
-        });
 
         draft.quests = draft.quests.filter(item => item.id !== id);
 
@@ -540,7 +354,6 @@ function ensureQuestPeriod(draft, quest, key) {
             progress: 0,
             completedAt: null,
             completedDate: null,
-            reward: null,
 
             checklistDone: [],
             createdAt: nowISO()
@@ -567,80 +380,6 @@ function assertLoggingAllowed(state, quest, key) {
         !state.days[key]?.evaluatedAt,
         "This day has been evaluated. Reopening evaluated days is not implemented yet."
     );
-
-    if (quest.dependency) {
-        const prerequisite = findQuest(state, quest.dependency);
-        const prerequisitePeriod = getQuestPeriod(prerequisite, key, state);
-
-        assert(
-            Boolean(prerequisitePeriod?.completedAt),
-            "Complete the prerequisite quest first."
-        );
-    }
-}
-
-/* -------------------- REWARD CALCULATIONS -------------------- */
-
-function grantCompletionReward(draft, quest, period, key) {
-    const rules = period.snapshot;
-    const base = RANK_REWARDS[rules.rank];
-
-    assert(
-        Object.hasOwn(draft.wallet, rules.currency),
-        "The reward currency no longer exists."
-    );
-
-    const reward = {
-        xp: Math.round(base.xp * getXpMultiplier(draft)),
-        amount: base.gold,
-        currency: rules.currency,
-        stat: rules.stat,
-        statGain: 0.2,
-        levelsGained: 0,
-        statPointsGranted: 0
-    };
-
-    draft.profile.xp += reward.xp;
-
-    while (draft.profile.xp >= xpForLevel(draft.profile.level)) {
-        draft.profile.xp -= xpForLevel(draft.profile.level);
-        draft.profile.level += 1;
-        draft.profile.statPoints += 5;
-
-        reward.levelsGained += 1;
-        reward.statPointsGranted += 5;
-    }
-
-    draft.wallet[reward.currency] += reward.amount;
-
-    draft.profile.stats[reward.stat] = round(
-        draft.profile.stats[reward.stat] + reward.statGain
-    );
-
-    draft.totals.questsCompleted += 1;
-    draft.totals.xpEarned += reward.xp;
-
-    if (reward.currency === "gold") {
-        draft.totals.goldEarned += reward.amount;
-    }
-
-    const day = ensureDay(draft, key);
-
-    day.xpEarned += reward.xp;
-
-    if (reward.currency === "gold") {
-        day.goldEarned += reward.amount;
-    }
-
-    if (!day.completedQuestIds.includes(quest.id)) {
-        day.completedQuestIds.push(quest.id);
-    }
-
-    period.completedAt = nowISO();
-    period.completedDate = key;
-    period.reward = reward;
-
-    return reward;
 }
 
 /* -------------------- PROGRESS -------------------- */
@@ -692,21 +431,9 @@ export function logQuestProgress(
 
         assert(delta > 0, "No progress remains to log.");
 
-        if (period.snapshot.checklist.length) {
-            assert(
-                period.snapshot.checklist.every(step =>
-                    period.checklistDone.includes(step.id)
-                ),
-                "Finish the checklist before logging completion progress."
-            );
-        }
-
         period.progress = after;
 
         const completed = after >= period.snapshot.target;
-        const reward = completed
-            ? grantCompletionReward(draft, quest, period, key)
-            : null;
 
         const day = ensureDay(draft, key);
 
@@ -726,20 +453,26 @@ export function logQuestProgress(
                 unit: period.snapshot.unit,
                 previousProgress: before,
                 nextProgress: after,
-                note: text(note, 1000),
-                raidId: quest.raidId,
-                raidDamage: quest.raidDamage,
-                reward: reward ? clone(reward) : null
+                note: text(note, 1000)
             }
         });
+
+        if (completed) {
+            period.completedAt = nowISO();
+            period.completedDate = key;
+            draft.totals.questsCompleted += 1;
+
+            if (!day.completedQuestIds.includes(quest.id)) {
+                day.completedQuestIds.push(quest.id);
+            }
+        }
 
         return {
             eventId: event.id,
             questId: id,
             completed,
             progress: after,
-            target: period.snapshot.target,
-            reward: reward ? clone(reward) : null
+            target: period.snapshot.target
         };
     });
 }
@@ -789,17 +522,6 @@ export function setChecklistStep(
 
 /* -------------------- UNDO -------------------- */
 
-/*
-  Undo reverses the latest unreversed progress event for a quest.
-
-  Safeguards:
-  - Spent reward currency is not silently made negative.
-  - Level reductions cannot remove already-spent stat points.
-  - Evaluated days remain locked.
-  - Downstream reward effects are blocked until a future
-    coordinating undo engine can reverse them atomically.
-*/
-
 export function undoLastQuestLog(id) {
     return updateState("quest:undo", draft => {
         findQuest(draft, id);
@@ -826,10 +548,6 @@ export function undoLastQuestLog(id) {
             "Later progress changed this period. Undo the latest log first."
         );
 
-        /*
-          Future modules must record sourceEventId for derived effects.
-          Refuse a partial reversal if dependent effects remain active.
-        */
         const dependentEffect = draft.activity.some(item =>
             item.payload?.sourceEventId === event.id &&
             !item.reversedBy
@@ -840,57 +558,10 @@ export function undoLastQuestLog(id) {
             "This log has linked effects that must be reversed together."
         );
 
-        const reward = event.payload.reward;
-
-        if (reward) {
-            assert(
-                draft.wallet[reward.currency] >= reward.amount,
-                "This reward has been spent. Restore the currency before undoing."
-            );
-
-            let newXp = draft.profile.xp - reward.xp;
-            let newLevel = draft.profile.level;
-            let levelsRemoved = 0;
-
-            while (newXp < 0 && newLevel > 1) {
-                newLevel -= 1;
-                newXp += xpForLevel(newLevel);
-                levelsRemoved += 1;
-            }
-
-            assert(newXp >= 0, "XP cannot be reversed safely.");
-
-            const pointsToRemove = levelsRemoved * 5;
-
-            assert(
-                draft.profile.statPoints >= pointsToRemove,
-                "Undo would remove levels whose stat points have already been spent."
-            );
-
-            draft.profile.level = newLevel;
-            draft.profile.xp = newXp;
-            draft.profile.statPoints -= pointsToRemove;
-
-            draft.wallet[reward.currency] -= reward.amount;
-
-            draft.profile.stats[reward.stat] = round(
-                draft.profile.stats[reward.stat] - reward.statGain
-            );
-
+        if (event.type === "quest.completed") {
             draft.totals.questsCompleted -= 1;
-            draft.totals.xpEarned -= reward.xp;
-
-            if (reward.currency === "gold") {
-                draft.totals.goldEarned -= reward.amount;
-            }
 
             const day = ensureDay(draft, event.trackingDate);
-
-            day.xpEarned -= reward.xp;
-
-            if (reward.currency === "gold") {
-                day.goldEarned -= reward.amount;
-            }
 
             day.completedQuestIds = day.completedQuestIds.filter(
                 questId => questId !== id
@@ -898,7 +569,6 @@ export function undoLastQuestLog(id) {
 
             period.completedAt = null;
             period.completedDate = null;
-            period.reward = null;
         }
 
         period.progress = event.payload.previousProgress;
@@ -946,21 +616,14 @@ export function getQuestView(
         completedAt: period?.completedAt || null,
 
         scheduled: isQuestScheduled(quest, key),
-        checklist: clone(snapshot.checklist),
-        checklistDone: [...(period?.checklistDone || [])],
-
-        rewardPreview: {
-            ...RANK_REWARDS[snapshot.rank],
-            currency: snapshot.currency
-        }
+        checklist: [],
+        checklistDone: [...(period?.checklistDone || [])]
     };
 }
 
 export function selectQuests({
     search = "",
     status = "today",
-    stat = "all",
-    rank = "all",
     sort = "manual",
     date = today()
 } = {}) {
@@ -989,9 +652,6 @@ export function selectQuests({
     });
 
     results = results.filter(quest => {
-        if (stat !== "all" && quest.stat !== stat) return false;
-        if (rank !== "all" && quest.rank !== rank) return false;
-
         if (!query) return true;
 
         return [
@@ -1002,15 +662,9 @@ export function selectQuests({
         ].join(" ").toLowerCase().includes(query);
     });
 
-    const ranks = ["E", "D", "C", "B", "A", "S"];
-
     results.sort((a, b) => {
         if (sort === "name") {
             return a.title.localeCompare(b.title);
-        }
-
-        if (sort === "rank") {
-            return ranks.indexOf(b.rank) - ranks.indexOf(a.rank);
         }
 
         if (sort === "priority") {
@@ -1041,91 +695,4 @@ export function getTodayQuestSummary() {
         ).length,
         priorities: quests.filter(quest => quest.priority).slice(0, 3)
     };
-}
-
-/* -------------------- TEMPLATES / SUGGESTIONS -------------------- */
-
-export function getQuestTemplates(category = "all") {
-    return QUEST_TEMPLATES
-        .filter(template =>
-            category === "all" || template.category === category
-        )
-        .map(clone);
-}
-
-export function createQuestFromTemplate(templateId) {
-    const template = QUEST_TEMPLATES.find(
-        item => item.id === templateId
-    );
-
-    assert(template, "Template not found.");
-
-    return createQuest({
-        ...template,
-        frequency: "daily",
-        startDate: today()
-    });
-}
-
-export function suggestRank(effortMinutes) {
-    const minutes = number(effortMinutes, 1, 1, 1440);
-
-    if (minutes <= 10) return "E";
-    if (minutes <= 30) return "D";
-    if (minutes <= 60) return "C";
-    if (minutes <= 90) return "B";
-    if (minutes <= 150) return "A";
-
-    return "S";
-}
-
-/*
-  A transparent effort heuristic, not an AI recommendation.
-  Different activities are not directly comparable by minutes.
-*/
-
-export function createBonusQuest() {
-    const state = getState();
-    const key = today(state);
-
-    const existing = state.quests.find(quest =>
-        quest.bonusDate === key && !quest.archived
-    );
-
-    assert(!existing, "Today's side quest has already been generated.");
-
-    const options = [
-        { title: "Clear one small workspace", stat: "dis", icon: "🧹" },
-        { title: "Write down tomorrow's first action", stat: "wil", icon: "✍" },
-        { title: "Send someone a thoughtful message", stat: "cha", icon: "💬" }
-    ];
-
-    const option = options[Math.floor(Math.random() * options.length)];
-
-    return updateState("quest:bonus-create", draft => {
-        const data = normalizeQuest({
-            ...option,
-            type: "checkbox",
-            rank: "E",
-            frequency: "once",
-            startDate: key,
-            endDate: key,
-            target: 1
-        }, draft);
-
-        const id = createId("quest");
-
-        draft.quests.push({
-            id,
-            ...data,
-            bonusDate: key,
-            order: draft.quests.length,
-            paused: false,
-            archived: false,
-            createdAt: nowISO(),
-            updatedAt: nowISO()
-        });
-
-        return id;
-    });
 }

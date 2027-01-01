@@ -1,5 +1,5 @@
 /* ==========================================================
-   AWAKENED — Daily evaluation and streak protection
+   Habit Leveling — Simple streak tracking
    Dependencies: state.js and quests.js
 ========================================================== */
 
@@ -23,24 +23,6 @@ import {
     isQuestScheduled,
     getQuestPeriod
 } from "./quests.js";
-
-const PROTECTED_STATUSES = new Set([
-    "rest",
-    "frozen",
-    "shielded",
-    "recovered"
-]);
-
-const REST_REASONS = new Set([
-    "planned-rest",
-    "illness",
-    "travel",
-    "exam",
-    "forgot",
-    "other"
-]);
-
-const RECOVERY_WINDOW_DAYS = 7;
 
 /* -------------------- UTILITIES -------------------- */
 
@@ -86,10 +68,6 @@ function assertEditableDate(state, key) {
 /* -------------------- PERIOD DEADLINES -------------------- */
 
 function isPeriodDeadline(quest, key) {
-    /*
-      An explicitly configured end date also closes
-      a weekly or monthly obligation.
-    */
     if (quest.endDate === key) return true;
 
     const date = parseDateKey(key);
@@ -115,11 +93,6 @@ function isEvaluationObligation(quest, key, state) {
     if (quest.frequency === "once") {
         const period = getQuestPeriod(quest, key, state);
 
-        /*
-          A completed one-time goal does not become due again.
-          An incomplete one-time goal is evaluated on its deadline,
-          or on its start date when no deadline was specified.
-        */
         if (period?.completedAt) {
             return period.completedDate === key;
         }
@@ -131,15 +104,6 @@ function isEvaluationObligation(quest, key, state) {
 }
 
 /* -------------------- DAY SNAPSHOTS -------------------- */
-
-/*
-  Take a schedule snapshot while the day is open.
-  ui.js should refresh today's snapshot after quest edits.
-
-  Evaluated snapshots are immutable.
-  Historical schedules cannot be reconstructed perfectly from
-  current definitions if the app was not opened for those days.
-*/
 
 function snapshotDay(draft, key) {
     const day = ensureDay(draft, key);
@@ -179,9 +143,7 @@ function getObligationStatus(state, day) {
 
         return {
             ...clone(item),
-            completed: Boolean(period?.completedAt),
-            skipped: Boolean(day.skips?.[item.questId]?.protected),
-            skip: clone(day.skips?.[item.questId] || null)
+            completed: Boolean(period?.completedAt)
         };
     });
 }
@@ -191,41 +153,25 @@ function getObligationStatus(state, day) {
 function qualification(state, day) {
     const obligations = getObligationStatus(state, day);
 
-    const required = obligations.filter(item => !item.skipped);
-
-    const mandatory = required.filter(item => item.mandatory);
-    const completed = required.filter(item => item.completed);
-
-    const incompleteMandatory = mandatory.filter(
-        item => !item.completed
-    );
+    const completed = obligations.filter(item => item.completed);
 
     const allCompleted =
-        required.length > 0 &&
-        completed.length === required.length;
+        obligations.length > 0 &&
+        completed.length === obligations.length;
 
     let qualifies = false;
 
-    if (required.length) {
-        qualifies = mandatory.length
-            ? incompleteMandatory.length === 0
-            : completed.length > 0;
+    if (obligations.length) {
+        qualifies = completed.length > 0;
     }
 
     return {
         obligations,
-        required,
         completed,
-        incompleteMandatory,
-
         qualifies,
         perfect: qualifies && allCompleted,
 
-        /*
-          No due obligations is a neutral day.
-          It does not increase or break the streak.
-        */
-        neutral: required.length === 0
+        neutral: obligations.length === 0
     };
 }
 
@@ -251,10 +197,7 @@ function rebuildStreaks(draft) {
             continue;
         }
 
-        if (
-            day.status === "neutral" ||
-            PROTECTED_STATUSES.has(day.status)
-        ) {
+        if (day.status === "neutral") {
             continue;
         }
 
@@ -264,19 +207,9 @@ function rebuildStreaks(draft) {
     }
 
     draft.streaks.current = current;
-
-    /*
-      Preserve the historical best even if a later correction
-      changes the currently reconstructed streak.
-    */
     draft.streaks.best = Math.max(draft.streaks.best, best);
-
     draft.streaks.lastQualifiedDate = lastQualifiedDate;
     draft.streaks.lastProcessedDate = lastProcessedDate;
-
-    draft.streaks.protectedDates = sortedDayKeys(draft).filter(
-        key => PROTECTED_STATUSES.has(draft.days[key].status)
-    );
 }
 
 /* -------------------- EVALUATION -------------------- */
@@ -288,10 +221,6 @@ function evaluateInDraft(draft, key) {
         return clone(existing);
     }
 
-    /*
-      Preserve an existing captured schedule.
-      If none exists, use current definitions as a fallback.
-    */
     if (!Array.isArray(existing.obligations)) {
         snapshotDay(draft, key);
         existing.scheduleReconstructed = true;
@@ -302,29 +231,10 @@ function evaluateInDraft(draft, key) {
 
     let status;
 
-    if (day.rest?.protected) {
-        status = "rest";
-    } else if (result.neutral) {
+    if (result.neutral) {
         status = "neutral";
     } else if (result.qualifies) {
         status = "complete";
-    } else if (day.protection?.type === "shield") {
-        status = "shielded";
-    } else if (day.protection?.type === "freeze") {
-        status = "frozen";
-    } else if (
-        draft.settings.autoFreeze &&
-        draft.streaks.freezes > 0
-    ) {
-        draft.streaks.freezes -= 1;
-
-        day.protection = {
-            type: "freeze",
-            source: "automatic",
-            appliedAt: nowISO()
-        };
-
-        status = "frozen";
     } else {
         status = "missed";
     }
@@ -337,20 +247,11 @@ function evaluateInDraft(draft, key) {
     );
 
     day.evaluation = {
-        scheduled: result.required.length,
+        scheduled: result.obligations.length,
         completed: result.completed.length,
-
-        incompleteMandatoryIds: result.incompleteMandatory.map(
-            item => item.questId
-        ),
-
         perfect: status === "complete" && result.perfect
     };
 
-    /*
-      Perfect-day reward bonuses are not awarded here yet.
-      A later progression layer can claim them once.
-    */
     if (
         day.evaluation.perfect &&
         !day.perfectDayClaimed
@@ -364,35 +265,14 @@ function evaluateInDraft(draft, key) {
         trackingDate: key,
         payload: {
             status,
-            scheduled: result.required.length,
+            scheduled: result.obligations.length,
             completed: result.completed.length,
             perfect: day.evaluation.perfect
         }
     });
 
-    if (status === "missed" && draft.settings.penalties) {
-        const damage = Math.min(10, draft.profile.hp);
-
-        draft.profile.hp -= damage;
-
-        day.evaluation.hpDamage = damage;
-
-        appendActivity(draft, {
-            type: "day.hp-consequence",
-            trackingDate: key,
-            payload: { damage }
-        });
-    }
-
     return clone(day);
 }
-
-/*
-  Close elapsed tracking days up to, but not including, today.
-
-  This should run at startup and when the app returns to the
-  foreground. It intentionally does not finalize the current day.
-*/
 
 function reconcileInDraft(draft, throughDate) {
     const first = firstTrackingDate(draft);
@@ -428,11 +308,6 @@ export function reconcileElapsedDays() {
     });
 }
 
-/*
-  Closing the current day requires explicit user confirmation.
-  The UI must explain that further progress logging is locked.
-*/
-
 export function evaluateToday({ confirmed = false } = {}) {
     assert(
         confirmed,
@@ -444,9 +319,6 @@ export function evaluateToday({ confirmed = false } = {}) {
 
         reconcileInDraft(draft, key);
 
-        /*
-          Refresh the current snapshot before final evaluation.
-        */
         snapshotDay(draft, key);
 
         const result = evaluateInDraft(draft, key);
@@ -462,9 +334,6 @@ export function getDayReview(key = today()) {
 
     assert(isDateKey(key), "Invalid review date.");
 
-    /*
-      Work on a copy: opening a review is not a state mutation.
-    */
     const preview = clone(state);
 
     if (!preview.days[key]?.evaluatedAt) {
@@ -479,348 +348,8 @@ export function getDayReview(key = today()) {
         evaluated: Boolean(day.evaluatedAt),
         status: day.status,
 
-        ...result,
-
-        protection: clone(day.protection || null),
-        rest: clone(day.rest || null),
-
-        autoFreezeAvailable:
-            preview.settings.autoFreeze &&
-            preview.streaks.freezes > 0
+        ...result
     };
-}
-
-/* -------------------- REST / SKIPS -------------------- */
-
-export function recordRest({
-    date = today(),
-    questId = "all",
-    reason = "planned-rest",
-    note = ""
-} = {}) {
-    assert(REST_REASONS.has(reason), "Unknown rest reason.");
-
-    return updateState("streak:record-rest", draft => {
-        assert(isDateKey(date), "Invalid rest date.");
-
-        const current = today(draft);
-        const age = dayDifference(date, current);
-
-        /*
-          Rest can be planned up to 30 calendar days ahead.
-          Past edits remain limited by the backfill allowance.
-        */
-        assert(age >= -30, "Plan rest no more than 30 days ahead.");
-
-        if (age >= 0) {
-            assertEditableDate(draft, date);
-        }
-
-        const day = ensureDay(draft, date);
-        assertOpenDay(day);
-
-        const details = {
-            reason,
-            note: String(note).trim().slice(0, 1000),
-            recordedAt: nowISO()
-        };
-
-        /*
-          Planned rest, illness, and travel can protect a day.
-          Other reasons are recorded without automatic protection.
-        */
-        const protects = [
-            "planned-rest",
-            "illness",
-            "travel"
-        ].includes(reason);
-
-        if (questId === "all") {
-            day.rest = {
-                ...details,
-                protected: protects
-            };
-        } else {
-            assert(
-                draft.quests.some(quest => quest.id === questId),
-                "Quest not found."
-            );
-
-            if (!day.skips) day.skips = {};
-
-            day.skips[questId] = {
-                ...details,
-                protected: protects
-            };
-
-            /*
-              Only protected skips remove an obligation.
-              Non-protected reasons remain an incomplete obligation.
-            */
-            if (!protects) {
-                day.skips[questId].reasonOnly = true;
-            }
-        }
-
-        appendActivity(draft, {
-            type: "day.rest-recorded",
-            entityId: questId === "all" ? null : questId,
-            trackingDate: date,
-            payload: {
-                ...details,
-                scope: questId,
-                protected: protects
-            }
-        });
-
-        return clone(details);
-    });
-}
-
-export function clearRest(date = today(), questId = "all") {
-    updateState("streak:clear-rest", draft => {
-        assertEditableDate(draft, date);
-
-        const day = ensureDay(draft, date);
-        assertOpenDay(day);
-
-        if (questId === "all") {
-            day.rest = null;
-        } else if (day.skips) {
-            delete day.skips[questId];
-        }
-    });
-}
-
-/* -------------------- MANUAL PROTECTION -------------------- */
-
-export function reserveProtection(
-    type,
-    date = today()
-) {
-    assert(
-        type === "freeze" || type === "shield",
-        "Choose a freeze or shield."
-    );
-
-    updateState("streak:reserve-protection", draft => {
-        assertEditableDate(draft, date);
-
-        const day = ensureDay(draft, date);
-        assertOpenDay(day);
-
-        assert(!day.protection, "This day already has protection.");
-
-        const resource = type === "freeze" ? "freezes" : "shields";
-
-        assert(
-            draft.streaks[resource] > 0,
-            `No ${type} is available.`
-        );
-
-        draft.streaks[resource] -= 1;
-
-        day.protection = {
-            type,
-            source: "manual",
-            appliedAt: nowISO()
-        };
-
-        appendActivity(draft, {
-            type: "day.protection-reserved",
-            trackingDate: date,
-            payload: { type }
-        });
-    });
-}
-
-export function cancelProtection(date = today()) {
-    updateState("streak:cancel-protection", draft => {
-        assertEditableDate(draft, date);
-
-        const day = ensureDay(draft, date);
-        assertOpenDay(day);
-
-        assert(day.protection, "No protection is reserved.");
-
-        const resource =
-            day.protection.type === "freeze"
-                ? "freezes"
-                : "shields";
-
-        draft.streaks[resource] += 1;
-        day.protection = null;
-    });
-}
-
-/* -------------------- RECOVERY QUESTS -------------------- */
-
-export function getRecoveryOptions() {
-    const state = getState();
-    const current = today(state);
-
-    return sortedDayKeys(state)
-        .filter(key => {
-            const age = dayDifference(key, current);
-
-            return (
-                state.days[key].status === "missed" &&
-                age >= 0 &&
-                age <= RECOVERY_WINDOW_DAYS
-            );
-        })
-        .map(key => ({
-            date: key,
-            daysAgo: dayDifference(key, current),
-
-            activeRecovery: clone(
-                state.streaks.recoveries.find(recovery =>
-                    recovery.targetDate === key &&
-                    recovery.status === "active"
-                ) || null
-            )
-        }));
-}
-
-export function startRecovery(targetDate) {
-    return updateState("streak:recovery-start", draft => {
-        assert(isDateKey(targetDate), "Invalid recovery date.");
-
-        const age = dayDifference(targetDate, today(draft));
-
-        assert(
-            age >= 0 && age <= RECOVERY_WINDOW_DAYS,
-            "That missed day is outside the recovery window."
-        );
-
-        assert(
-            draft.days[targetDate]?.status === "missed",
-            "Only a missed day can be recovered."
-        );
-
-        assert(
-            !draft.streaks.recoveries.some(item =>
-                item.status === "active"
-            ),
-            "Finish or cancel your active recovery first."
-        );
-
-        const recovery = {
-            id: createId("recovery"),
-            targetDate,
-            status: "active",
-            createdAt: nowISO(),
-            completedAt: null,
-
-            steps: [
-                {
-                    id: "reflect",
-                    title: "Write one sentence about what got in the way.",
-                    completed: false
-                },
-                {
-                    id: "restart",
-                    title: "Choose and complete one small useful action.",
-                    completed: false
-                },
-                {
-                    id: "plan",
-                    title: "Choose your next scheduled action.",
-                    completed: false
-                }
-            ]
-        };
-
-        draft.streaks.recoveries.push(recovery);
-
-        appendActivity(draft, {
-            type: "recovery.started",
-            entityId: recovery.id,
-            payload: { targetDate }
-        });
-
-        return recovery.id;
-    });
-}
-
-export function setRecoveryStep(recoveryId, stepId, completed) {
-    updateState("streak:recovery-step", draft => {
-        const recovery = draft.streaks.recoveries.find(
-            item => item.id === recoveryId
-        );
-
-        assert(recovery?.status === "active", "No active recovery found.");
-
-        const step = recovery.steps.find(item => item.id === stepId);
-
-        assert(step, "Recovery step not found.");
-
-        step.completed = Boolean(completed);
-    });
-}
-
-export function completeRecovery(recoveryId) {
-    return updateState("streak:recovery-complete", draft => {
-        const recovery = draft.streaks.recoveries.find(
-            item => item.id === recoveryId
-        );
-
-        assert(recovery?.status === "active", "No active recovery found.");
-
-        assert(
-            recovery.steps.every(step => step.completed),
-            "Complete the recovery steps first."
-        );
-
-        const age = dayDifference(recovery.targetDate, today(draft));
-
-        assert(
-            age <= RECOVERY_WINDOW_DAYS,
-            "This recovery has expired."
-        );
-
-        const day = draft.days[recovery.targetDate];
-
-        assert(day?.status === "missed", "This day no longer needs recovery.");
-
-        recovery.status = "completed";
-        recovery.completedAt = nowISO();
-
-        day.status = "recovered";
-        day.recoveryId = recovery.id;
-
-        /*
-          Do not change the original completion counts,
-          earned XP, or perfect-day result.
-        */
-        rebuildStreaks(draft);
-
-        appendActivity(draft, {
-            type: "recovery.completed",
-            entityId: recovery.id,
-            payload: {
-                targetDate: recovery.targetDate,
-                currentStreak: draft.streaks.current
-            }
-        });
-
-        return {
-            current: draft.streaks.current,
-            best: draft.streaks.best
-        };
-    });
-}
-
-export function cancelRecovery(recoveryId) {
-    updateState("streak:recovery-cancel", draft => {
-        const recovery = draft.streaks.recoveries.find(
-            item => item.id === recoveryId
-        );
-
-        assert(recovery?.status === "active", "No active recovery found.");
-
-        recovery.status = "cancelled";
-    });
 }
 
 /* -------------------- SELECTORS -------------------- */
@@ -831,18 +360,7 @@ export function getStreakSummary() {
     return {
         current: state.streaks.current,
         best: state.streaks.best,
-        freezes: state.streaks.freezes,
-        shields: state.streaks.shields,
-
-        lastQualifiedDate: state.streaks.lastQualifiedDate,
-
-        activeRecovery: clone(
-            state.streaks.recoveries.find(
-                item => item.status === "active"
-            ) || null
-        ),
-
-        recoverableDays: getRecoveryOptions().length
+        lastQualifiedDate: state.streaks.lastQualifiedDate
     };
 }
 
